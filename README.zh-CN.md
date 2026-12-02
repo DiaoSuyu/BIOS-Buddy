@@ -29,6 +29,9 @@ BIOS Buddy
 | **Binary Editor** | 双栏 HEX 编辑器：打开 / 导入、按字节覆盖或插入、字节级 diff + 可跳转差异清单、直接存回源文件。 |
 | **Text Comparer** | `.def` / `.dsc` / 日志的并排比较：字符级标注、就地编辑、每栏差异小地图、unified diff 导出。 |
 
+**查 Config / Option 的值** —— 选中名字按 `Alt+B`（或在 `.def` 里右键），只查这一个：直接跳到编译生成的
+那个 `#define`（`Build/.../SCT/<文件名>.h`，没有就退到 `Config.env` / `Project.env` / `.conv`），状态栏显示值。
+
 ## 快速上手
 
 1. 点左侧活动栏的 BIOS Buddy 图标。

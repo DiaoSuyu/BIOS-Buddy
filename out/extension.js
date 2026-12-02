@@ -56,6 +56,7 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const binaryEditor_1 = require("./binaryEditor");
 const guidTool_1 = require("./guidTool");
+const optValue_1 = require("./optValue");
 const serialPort_1 = require("./serialPort");
 const textCompare_1 = require("./textCompare");
 const vcsOps_1 = require("./vcsOps");
@@ -1810,6 +1811,7 @@ function activate(context) {
     (0, serialPort_1.registerSerialConsole)(context);
     (0, textCompare_1.registerTextCompare)(context);
     (0, guidTool_1.registerGuidTool)(context);
+    (0, optValue_1.registerOptionLookup)(context);
     context.subscriptions.push(panelTree = vscode.window.createTreeView(PANEL_VIEW_ID, {
         treeDataProvider: panelProvider,
         dragAndDropController: panelProvider,

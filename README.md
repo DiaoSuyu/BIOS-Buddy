@@ -32,6 +32,10 @@ BIOS Buddy
 | **Binary Editor** | Two-pane HEX editor: open or import, overwrite / insert bytes, byte diff with a jumpable list, save back to the source file. |
 | **Text Comparer** | Side-by-side diff for `.def` / `.dsc` / logs: character-level marks, in-place editing, per-pane minimap, unified-diff export. |
 
+**Look up a Config / Option** — select a name and press `Alt+B` (or right-click). Only that one is looked up: it
+jumps to the `#define` the build generated for it (`Build/.../SCT/<Name>.h`, falling back to
+`Config.env` / `Project.env` / `.conv`) and shows the value in the status bar. No list, no browsing.
+
 ## Quick start
 
 1. Click the BIOS Buddy icon in the activity bar.

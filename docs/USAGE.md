@@ -140,7 +140,24 @@ v7 前 48 位是时间戳，字符串排序就是生成顺序，适合要排序�
 - **Copy diff** 复制 unified diff，**Save diff…** 存文件。
 - **Options** 里可以忽略空白、大小写、空行，或者自动换行。
 
-## 8. 设置
+## 8. 查某个 Config / Option 的值
+
+改 `.def` 的时候经常要确认一个开关到底有没有真的开。实际生效的值在 `Build` 目录里，不用自己一层层翻：
+
+1. 选中那个名字（`ACPI_OEM_REVISION`、`LENOVO_OKRCONFIG` 这种），或者把光标停在名字上，然后按 `Alt+B`（也可以右键 → **BIOS Buddy: Find Config/Option Value in Build**）。
+2. 只会查**你选中的那一个**：直接跳到 `Build/.../SCT/NEC_Unique.h` 里对应的 `#define` 那一行并整行选中，状态栏显示 `名字 = 值 · 文件:行号`，比如 `OPTION_LENOVO_OKRCONFIG = 0`。
+3. 值写在别处也能找到：先查这个 `.def` 自己的生成头，再查其它模块的生成头，然后是 `Project.h`、`Config.env` / `Project.env`（含同目录的 `.conv` / `.conf`），最后是 `Project.json`。同一个名字只认第一处命中的。
+4. 只有同一个名字在**多个 build 目录**里都有值时，才会弹一个小列表让你选是哪个目录。
+
+打开的是**这个 .def 自己的生成头文件**：`NEC_Unique.def` 对应 `Build/.../SCT/NEC_Unique.h`。
+
+- 跳过去的是**预览标签**，不占标签位；原来的 `.def` 标签还在，点一下就能回去。
+- 状态栏出现 `build is older than the .def`，说明生成头比 `.def` 旧，这份值还没重新编译过。
+- 名字被 `//` 注释掉了、或者这次编译没带它，会退回去搜源码里的 `.def` / `.sdl`，告诉你它写在哪个文件的第几行。
+- 右击资源管理器里的 `.def`，会先列出这个文件里的 `Config` / `Option` / `Set`，挑一个再查，不用先打开文件。
+- 光标下没有名字时按 `Alt+B`，会弹一个输入框让你直接敲名字，不会列出全工程的值。
+
+## 9. 设置
 
 都在 `.vscode/settings.json`，前缀 `biosBuddy.`。常用的几个：
 
@@ -148,6 +165,7 @@ v7 前 48 位是时间戳，字符串排序就是生成顺序，适合要排序�
 | --- | --- | --- |
 | `defFile` | 空 | 版本文件路径，支持 `${workspaceFolder}` |
 | `buildBat` / `buildArgs` | 空 | 默认编译行的脚本和参数 |
+| `buildRoot` | 空 | 编译输出目录，空则用 `<工作区>/Build`；查 Config / Option 的值时在这里找 |
 | `svnCleanRemoveIgnored` | `true` | SVN Clean 时顺带删被忽略的文件（一般就是编译产物） |
 | `gitPullMode` | `ff-only` | `ff-only` / `rebase` / `merge` |
 | `gitUpdateSubmodules` | `false` | 是否连带更新和清理子模块 |

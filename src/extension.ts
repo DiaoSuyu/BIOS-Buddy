@@ -4,6 +4,7 @@ import * as path from 'path';
 
 import { registerBinaryEditor, openBinaryEditor } from './binaryEditor';
 import { registerGuidTool } from './guidTool';
+import { registerOptionLookup } from './optValue';
 import { registerSerialConsole } from './serialPort';
 import { registerTextCompare } from './textCompare';
 import {
@@ -1876,6 +1877,7 @@ export function activate(context: vscode.ExtensionContext) {
     registerSerialConsole(context);
     registerTextCompare(context);
     registerGuidTool(context);
+    registerOptionLookup(context);
 
     context.subscriptions.push(
         panelTree = vscode.window.createTreeView(PANEL_VIEW_ID, {

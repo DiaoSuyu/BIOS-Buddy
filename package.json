@@ -2,7 +2,7 @@
   "name": "bios-buddy",
   "displayName": "BIOS Buddy",
   "description": "Designed to speed up BIOS builds and eliminate repetitive manual work.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "SuyuDiao",
   "icon": "media/bios.png",
   "license": "MIT",
@@ -82,6 +82,11 @@
         "command": "biosBuddy.guidTool",
         "title": "BIOS Buddy: GUID Assistant",
         "icon": "$(key)"
+      },
+      {
+        "command": "biosBuddy.findOptionValue",
+        "title": "BIOS Buddy: Find Config/Option Value in Build",
+        "icon": "$(symbol-parameter)"
       },
       {
         "command": "biosBuddy.formalVersion",
@@ -316,6 +321,11 @@
           "type": "string",
           "default": "",
           "description": "Script run by the default Build row (supports ${workspaceFolder} variable). Each added build row keeps its own script."
+        },
+        "biosBuddy.buildRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Folder holding the build output (supports ${workspaceFolder} variable). Leave empty to use <workspace>/Build, where the CONFIG_/OPTION_ values of a .def are looked up."
         },
         "biosBuddy.buildArgs": {
           "type": "string",
@@ -627,6 +637,13 @@
         }
       }
     },
+    "keybindings": [
+      {
+        "command": "biosBuddy.findOptionValue",
+        "key": "alt+b",
+        "when": "editorTextFocus && (resourceExtname == .def || resourceExtname == .sdl || resourceExtname == .dsc)"
+      }
+    ],
     "menus": {
       "explorer/context": [
         {
@@ -658,6 +675,18 @@
           "when": "resourceFilename == BiosVersion.def",
           "command": "biosBuddy.formalVersion",
           "group": "biosBuddy@6"
+        },
+        {
+          "command": "biosBuddy.findOptionValue",
+          "when": "resourceExtname == .def || resourceExtname == .sdl",
+          "group": "biosBuddy@7"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "biosBuddy.findOptionValue",
+          "when": "resourceExtname == .def || resourceExtname == .sdl || resourceExtname == .dsc",
+          "group": "biosBuddy@1"
         }
       ],
       "view/title": [
