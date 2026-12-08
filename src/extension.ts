@@ -4,6 +4,7 @@ import * as path from 'path';
 
 import { registerBinaryEditor, openBinaryEditor } from './binaryEditor';
 import { registerGuidTool } from './guidTool';
+import { registerCommentAssistant } from './commentAssistant';
 import { registerOptionLookup } from './optValue';
 import { registerSerialConsole } from './serialPort';
 import { registerTextCompare } from './textCompare';
@@ -52,7 +53,7 @@ type ElementKind =
     | { kind: 'root' }
     | { kind: 'group'; id: string }
     | { kind: 'info'; label: string; desc?: string; tooltip?: string; filePath?: string; line?: number; cfgKey?: string; dndId?: string; dndGroup?: string; icon?: string; tint?: 'warning' | 'error' }
-    | { kind: 'action'; id: 'incBuild' | 'testBuild' | 'binEdit' | 'serialTool' | 'txtCmp' | 'guidTool'; dndGroup?: string }
+    | { kind: 'action'; id: 'incBuild' | 'testBuild' | 'binEdit' | 'serialTool' | 'txtCmp' | 'guidTool' | 'commentTool'; dndGroup?: string }
     | { kind: 'build'; target: BuildTarget; dndGroup?: string }
     | { kind: 'buildHidden'; target: BuildTarget }
     | { kind: 'vcs'; tool: VcsTool; action: VcsAction; dndGroup?: string }
@@ -332,7 +333,7 @@ const DEFAULT_ITEM_ORDER: Record<OrderGroup, string[]> = {
     actions: ['incBuild', 'testBuild', PRESET_BUILD_ID],
     svnops:  ['svnUpdate', 'svnCleanRevert'],
     gitops:  ['gitUpdate', 'gitResetClean'],
-    tools:   ['guidTool', 'serialTool', 'txtCmp', 'binEdit'],
+    tools:   ['commentTool', 'guidTool', 'serialTool', 'txtCmp', 'binEdit'],
 };
 
 function getItemOrder(cfg: vscode.WorkspaceConfiguration): Record<OrderGroup, string[]> {
@@ -343,7 +344,7 @@ function getItemOrder(cfg: vscode.WorkspaceConfiguration): Record<OrderGroup, st
     const tools0 = pick('tools', v.tools);
     // Every tools order older versions could have stored: the three older tools in any order,
     // with GUID Assistant appended at the end once it was registered. Matching one of those
-    // means the list was never dragged, so it gets the current default (GUID Assistant first)
+    // means the list was never dragged, so it gets the current default (Comment Assistant first)
     // instead of staying frozen with GUID Assistant last.
     const LEGACY_TOOLS = (() => {
         const base = ['serialTool', 'binEdit', 'txtCmp'];
@@ -359,8 +360,13 @@ function getItemOrder(cfg: vscode.WorkspaceConfiguration): Record<OrderGroup, st
         perm(base, []);
         return out;
     })();
-    const tools = LEGACY_TOOLS.has(tools0.join(','))
-        ? [...DEFAULT_ITEM_ORDER.tools] : tools0;
+    const oldDefaults = new Set([
+        'guidTool,serialTool,txtCmp,binEdit,commentTool',
+        'guidTool,serialTool,binEdit,txtCmp,commentTool',
+    ]);
+    const tools = LEGACY_TOOLS.has(tools0.join(',')) || oldDefaults.has(tools0.join(','))
+        ? [...DEFAULT_ITEM_ORDER.tools]
+        : tools0.includes('commentTool') ? tools0 : ['commentTool', ...tools0];
     return {
         actions: pick('actions', v.actions),
         svnops:  pick('svnops', v.svnops),
@@ -581,7 +587,7 @@ function displayedIds(group: OrderGroup, cfg: vscode.WorkspaceConfiguration): st
     switch (group) {
         case 'actions':
             return sorted(['incBuild', 'testBuild', ...visibleBuilds(getBuilds(cfg)).map(b => b.id)]);
-        case 'tools':   return sorted(['guidTool', 'serialTool', 'binEdit', 'txtCmp']);
+        case 'tools':   return sorted(['commentTool', 'guidTool', 'serialTool', 'binEdit', 'txtCmp']);
         case 'svnops':  return sorted(visibleActions(getVcsActions(cfg, 'svn')).map(a => a.id));
         case 'gitops':  return sorted(visibleActions(getVcsActions(cfg, 'git')).map(a => a.id));
         default:        return [];
@@ -839,6 +845,7 @@ export class BiosPanelProvider implements vscode.TreeDataProvider<ElementKind>,
                     testBuild:     getActionLabel(cfg, 'testBuild'),
                 };
                 const meta = {
+                    commentTool:   { label: 'Comment Assistant', icon: 'comment', tip: 'Wrap selected lines in LCFC or Project ADD / MODIFY / REMOVE comments' },
                     incBuild:      { label: labels.incBuild,      icon: 'repo-push',  tip: 'Formal BIOS: bump MINOR (+MAJOR on overflow) and refresh the date/build fields. Version only — nothing is compiled. Click a build row when you want to build.' },
                     testBuild:     { label: labels.testBuild,     icon: 'beaker',     tip: 'Test BIOS: Build ID W -> T01 (or T02, T03...) and refresh the date fields. Version only — nothing is compiled. Click a build row when you want to build.' },
                     binEdit:       { label: 'Binary Editor',       icon: 'file-binary', tip: 'Open the built-in binary / HEX editor (dual pane, compare, padding resize) — you can also drop files here: 2 files → A + B, 1 file → A' },
@@ -855,6 +862,7 @@ export class BiosPanelProvider implements vscode.TreeDataProvider<ElementKind>,
                 item.tooltip = meta.tip;
                 item.iconPath = new vscode.ThemeIcon(meta.icon);
                 const cmdMap: Record<string, string> = {
+                    commentTool:   'biosBuddy.commentAssistant',
                     incBuild:      'biosBuddy.formalVersion',
                     testBuild:     'biosBuddy.testVersion',
                     binEdit:       'biosBuddy.binaryEditor',
@@ -1110,6 +1118,7 @@ export class BiosPanelProvider implements vscode.TreeDataProvider<ElementKind>,
 
             if (element.id === 'tools') {
                 const items: ElementKind[] = [
+                    { kind: 'action', id: 'commentTool', dndGroup: 'tools' },
                     { kind: 'action', id: 'guidTool',   dndGroup: 'tools' },
                     { kind: 'action', id: 'serialTool', dndGroup: 'tools' },
                     { kind: 'action', id: 'binEdit',    dndGroup: 'tools' },
@@ -1713,7 +1722,7 @@ export async function restoreBuildDefaults(): Promise<void> {
 
 /**
  * Title-bar reset. Dropping the saved order is enough: every group falls back to
- * DEFAULT_ITEM_ORDER, so Tools reads GUID Assistant → COM → Binary → Text again and each
+ * DEFAULT_ITEM_ORDER, so Tools starts with Comment Assistant again and each
  * group gets its preset rows first. Only the order is touched — hidden rows, renames and
  * self-added builds stay exactly as they are.
  */
@@ -1877,6 +1886,7 @@ export function activate(context: vscode.ExtensionContext) {
     registerSerialConsole(context);
     registerTextCompare(context);
     registerGuidTool(context);
+    registerCommentAssistant(context);
     registerOptionLookup(context);
 
     context.subscriptions.push(

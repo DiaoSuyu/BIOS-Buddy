@@ -1,6 +1,6 @@
 # BIOS Buddy 使用指南
 
-- V 0.1.4
+- V 0.1.6
 
 ---
 
@@ -18,7 +18,14 @@
 | **BIOS Build Action** | Formal / Test 两条改版本的行，加若干条编译行 |
 | **SVN Operation** | 默认 Update 和 Clean & Revert |
 | **Git Operation** | 默认 Update 和 Reset & Clean |
-| **Tools** | 四个工具，点一下就开一个面板 |
+| **Tools** | GUID、COM、文本比较、二进制编辑，以及注释助手 |
+
+**Comment Assistant（注释助手）**：选中连续多行后，点击 Tools 中的工具行或编辑器右键菜单，
+选择 LCFC / Project 和 ADD / MODIFY / REMOVE。不选中时包住当前行；保留代码、缩进及换行。
+LCFC 内容默认为 `ADD / MODIFY / REMOVE LCFC Customize for NEC`，首尾分别加 `//>> ` 和 `//<< `。
+Project 生成 `//[-start-yyyyMMdd-NAME000001-add]//` 与对应的 `end` 标记，日期取本机当天日期。
+未配置名字时提示“Please configure your name and counter in Settings first.”，点击“Open Settings”直接配置。计数仅手动设定，保存并重复使用上次设定值，不会自动加一。
+工具行的齿轮可编辑三类 LCFC 内容、名字和计数（`biosBuddy.comment*` 设置）。
 
 视图标题栏右边有三个按钮：
 
@@ -187,4 +194,4 @@ webview 只在新开时加载，关掉面板重新打开就行。
 它只在 Windows 上能用，另外确认端口没被别的串口工具占着。
 
 **一定要联网吗？**
-不用，四个工具都是本地面板。
+不用，五个工具都在本机运行。
