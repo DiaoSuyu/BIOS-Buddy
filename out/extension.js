@@ -56,6 +56,7 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const binaryEditor_1 = require("./binaryEditor");
 const guidTool_1 = require("./guidTool");
+const commentAssistant_1 = require("./commentAssistant");
 const optValue_1 = require("./optValue");
 const serialPort_1 = require("./serialPort");
 const textCompare_1 = require("./textCompare");
@@ -311,7 +312,7 @@ const DEFAULT_ITEM_ORDER = {
     actions: ['incBuild', 'testBuild', buildTargets_1.PRESET_BUILD_ID],
     svnops: ['svnUpdate', 'svnCleanRevert'],
     gitops: ['gitUpdate', 'gitResetClean'],
-    tools: ['guidTool', 'serialTool', 'txtCmp', 'binEdit'],
+    tools: ['commentTool', 'guidTool', 'serialTool', 'txtCmp', 'binEdit'],
 };
 function getItemOrder(cfg) {
     const v = (readWorkspaceValue(cfg, 'itemOrder') ?? {});
@@ -320,7 +321,7 @@ function getItemOrder(cfg) {
     const tools0 = pick('tools', v.tools);
     // Every tools order older versions could have stored: the three older tools in any order,
     // with GUID Assistant appended at the end once it was registered. Matching one of those
-    // means the list was never dragged, so it gets the current default (GUID Assistant first)
+    // means the list was never dragged, so it gets the current default (Comment Assistant first)
     // instead of staying frozen with GUID Assistant last.
     const LEGACY_TOOLS = (() => {
         const base = ['serialTool', 'binEdit', 'txtCmp'];
@@ -336,8 +337,13 @@ function getItemOrder(cfg) {
         perm(base, []);
         return out;
     })();
-    const tools = LEGACY_TOOLS.has(tools0.join(','))
-        ? [...DEFAULT_ITEM_ORDER.tools] : tools0;
+    const oldDefaults = new Set([
+        'guidTool,serialTool,txtCmp,binEdit,commentTool',
+        'guidTool,serialTool,binEdit,txtCmp,commentTool',
+    ]);
+    const tools = LEGACY_TOOLS.has(tools0.join(',')) || oldDefaults.has(tools0.join(','))
+        ? [...DEFAULT_ITEM_ORDER.tools]
+        : tools0.includes('commentTool') ? tools0 : ['commentTool', ...tools0];
     return {
         actions: pick('actions', v.actions),
         svnops: pick('svnops', v.svnops),
@@ -543,7 +549,7 @@ function displayedIds(group, cfg) {
     switch (group) {
         case 'actions':
             return sorted(['incBuild', 'testBuild', ...(0, buildTargets_1.visibleBuilds)(getBuilds(cfg)).map(b => b.id)]);
-        case 'tools': return sorted(['guidTool', 'serialTool', 'binEdit', 'txtCmp']);
+        case 'tools': return sorted(['commentTool', 'guidTool', 'serialTool', 'binEdit', 'txtCmp']);
         case 'svnops': return sorted((0, vcsActions_1.visibleActions)(getVcsActions(cfg, 'svn')).map(a => a.id));
         case 'gitops': return sorted((0, vcsActions_1.visibleActions)(getVcsActions(cfg, 'git')).map(a => a.id));
         default: return [];
@@ -807,6 +813,7 @@ class BiosPanelProvider {
                     testBuild: getActionLabel(cfg, 'testBuild'),
                 };
                 const meta = {
+                    commentTool: { label: 'Comment Assistant', icon: 'comment', tip: 'Wrap selected lines in LCFC or Project ADD / MODIFY / REMOVE comments' },
                     incBuild: { label: labels.incBuild, icon: 'repo-push', tip: 'Formal BIOS: bump MINOR (+MAJOR on overflow) and refresh the date/build fields. Version only — nothing is compiled. Click a build row when you want to build.' },
                     testBuild: { label: labels.testBuild, icon: 'beaker', tip: 'Test BIOS: Build ID W -> T01 (or T02, T03...) and refresh the date fields. Version only — nothing is compiled. Click a build row when you want to build.' },
                     binEdit: { label: 'Binary Editor', icon: 'file-binary', tip: 'Open the built-in binary / HEX editor (dual pane, compare, padding resize) — you can also drop files here: 2 files → A + B, 1 file → A' },
@@ -820,6 +827,7 @@ class BiosPanelProvider {
                 item.tooltip = meta.tip;
                 item.iconPath = new vscode.ThemeIcon(meta.icon);
                 const cmdMap = {
+                    commentTool: 'biosBuddy.commentAssistant',
                     incBuild: 'biosBuddy.formalVersion',
                     testBuild: 'biosBuddy.testVersion',
                     binEdit: 'biosBuddy.binaryEditor',
@@ -1066,6 +1074,7 @@ class BiosPanelProvider {
             }
             if (element.id === 'tools') {
                 const items = [
+                    { kind: 'action', id: 'commentTool', dndGroup: 'tools' },
                     { kind: 'action', id: 'guidTool', dndGroup: 'tools' },
                     { kind: 'action', id: 'serialTool', dndGroup: 'tools' },
                     { kind: 'action', id: 'binEdit', dndGroup: 'tools' },
@@ -1640,7 +1649,7 @@ async function restoreBuildDefaults() {
 }
 /**
  * Title-bar reset. Dropping the saved order is enough: every group falls back to
- * DEFAULT_ITEM_ORDER, so Tools reads GUID Assistant → COM → Binary → Text again and each
+ * DEFAULT_ITEM_ORDER, so Tools starts with Comment Assistant again and each
  * group gets its preset rows first. Only the order is touched — hidden rows, renames and
  * self-added builds stay exactly as they are.
  */
@@ -1811,6 +1820,7 @@ function activate(context) {
     (0, serialPort_1.registerSerialConsole)(context);
     (0, textCompare_1.registerTextCompare)(context);
     (0, guidTool_1.registerGuidTool)(context);
+    (0, commentAssistant_1.registerCommentAssistant)(context);
     (0, optValue_1.registerOptionLookup)(context);
     context.subscriptions.push(panelTree = vscode.window.createTreeView(PANEL_VIEW_ID, {
         treeDataProvider: panelProvider,

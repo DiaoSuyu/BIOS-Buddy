@@ -1,8 +1,8 @@
 # BIOS Buddy
 
 A VS Code extension for day-to-day BIOS / firmware work: version bumps, build scripts,
-SVN & Git actions, and four offline tools — **GUID Assistant**, **COM Assistant**,
-**Binary Editor**, **Text Comparer**. Nothing talks to the network, so it is safe on
+SVN & Git actions, and five offline tools — **GUID Assistant**, **COM Assistant**,
+**Binary Editor**, **Text Comparer**, **Comment Assistant**. Nothing talks to the network, so it is safe on
 locked-down machines.
 
 [中文说明](README.zh-CN.md) · [使用指南（含截图）](docs/USAGE.md)
@@ -15,7 +15,7 @@ BIOS Buddy
 ├─ BIOS Build Action      Formal / Test version rows + one or more build rows
 ├─ SVN Operation
 ├─ Git Operation
-└─ Tools                  GUID Assistant · COM Assistant · Binary Editor · Text Comparer
+└─ Tools                  Comment Assistant · GUID Assistant · COM Assistant · Text Comparer · Binary Editor
 ```
 
 - **Version rows** bump Formal / Test and show a diff first — they never compile.
@@ -31,6 +31,16 @@ BIOS Buddy
 | **COM Assistant** | Serial console for boot logs: raw bytes, HEX view, timestamps, line endings, timed repeat, find / find-all, line numbers. |
 | **Binary Editor** | Two-pane HEX editor: open or import, overwrite / insert bytes, byte diff with a jumpable list, save back to the source file. |
 | **Text Comparer** | Side-by-side diff for `.def` / `.dsc` / logs: character-level marks, in-place editing, per-pane minimap, unified-diff export. |
+| **Comment Assistant** | Wrap selected lines with LCFC or Project ADD / MODIFY / REMOVE markers. The gear edits LCFC content, the saved project name and the manually assigned counter. |
+
+Select lines, then click **Tools > Comment Assistant** or use the editor context menu.
+An empty selection wraps the current line; select one continuous block at a time.
+Project comments use the local date (`yyyyMMdd`), your saved name and a counter padded
+to at least six digits (default `000001`). Set the counter manually in Settings; your last
+setting is saved and reused for every insertion until you change it. Configure your project
+name and counter before using Project comments. If the name is missing, a notification offers an Open Settings button.
+Use the row's gear to edit `biosBuddy.commentLcfcAdd`, `commentLcfcModify`,
+`commentLcfcRemove`, `commentProjectName` and `commentProjectCounter`.
 
 **Look up a Config / Option** — select a name and press `Alt+B` (or right-click). Only that one is looked up: it
 jumps to the `#define` the build generated for it (`Build/.../SCT/<Name>.h`, falling back to

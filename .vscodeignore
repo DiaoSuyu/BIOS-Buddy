@@ -1,0 +1,9 @@
+.git/**
+node_modules/**
+release/**
+src/**
+tests/**
+tsconfig.json
+**/*.map
+.tmp-shot/**
+.tmpprobe/**

@@ -1,7 +1,7 @@
 # BIOS Buddy
 
-给 BIOS / 固件日常工作用的 VS Code 扩展：版本号维护、编译脚本、SVN 与 Git 操作，外加四个离线小工具
-—— **GUID Assistant**、**COM Assistant**、**Binary Editor**、**Text Comparer**。全程不联网，
+给 BIOS / 固件日常工作用的 VS Code 扩展：版本号维护、编译脚本、SVN 与 Git 操作，外加五个离线小工具
+—— **GUID Assistant**、**COM Assistant**、**Binary Editor**、**Text Comparer**、**Comment Assistant**。全程不联网，
 内网机器、保密机房都能直接用。
 
 ## 侧边栏
@@ -12,7 +12,7 @@ BIOS Buddy
 ├─ BIOS Build Action      Formal / Test 版本行 + 一条或多条编译行
 ├─ SVN Operation
 ├─ Git Operation
-└─ Tools                  GUID Assistant · COM Assistant · Binary Editor · Text Comparer
+└─ Tools                  Comment Assistant · GUID Assistant · COM Assistant · Text Comparer · Binary Editor
 ```
 
 - **版本行**（Formal / Test）只改版本字段，改之前先给 diff，不会触发编译。
@@ -20,7 +20,7 @@ BIOS Buddy
 - **SVN / Git 行**都发到集成终端里执行；悬停出现 ▶ / ✎，右键可重命名、隐藏。
 - 所有行都能拖动排序；拖乱了点视图标题栏的 `↺` 恢复默认顺序（自己加的行不会丢）。
 
-## 四个工具
+## 五个工具
 
 | 工具 | 用途 |
 | --- | --- |
@@ -28,6 +28,18 @@ BIOS Buddy
 | **COM Assistant** | 串口控制台：原始字节、HEX 视图、时间戳、行尾符、定时重发、查找 / 查找全部、行号。 |
 | **Binary Editor** | 双栏 HEX 编辑器：打开 / 导入、按字节覆盖或插入、字节级 diff + 可跳转差异清单、直接存回源文件。 |
 | **Text Comparer** | `.def` / `.dsc` / 日志的并排比较：字符级标注、就地编辑、每栏差异小地图、unified diff 导出。 |
+| **Comment Assistant** | 将选中行包入 LCFC 或 Project 的 ADD / MODIFY / REMOVE 注释，支持编辑内容、保存名字和手动设定计数。 |
+
+选中连续多行，点击 **Tools > Comment Assistant**（或编辑器右键菜单），再选择格式和操作类型。
+未选中时处理光标所在行，保留原有代码、缩进和换行。Project 日期使用本机当天日期 `yyyyMMdd`；
+名字请先在 Setting 中配置并保存，计数默认 `000001`，至少六位。计数仅手动修改，保存并重复使用上次设定值，插入注释不会自动加一。
+点击工具行的齿轮，可修改以下设置：
+
+- `biosBuddy.commentLcfcAdd` / `commentLcfcModify` / `commentLcfcRemove`：三类 LCFC 内容，不含 `//>>` / `//<<`。
+- `biosBuddy.commentProjectName`：Project 名字。
+- `biosBuddy.commentProjectCounter`：手动设定的计数，保存后持续使用，直到再次手动修改。
+
+默认保存到用户设置；如果工作区或文件夹已有对应覆盖值，则更新该覆盖值。
 
 **查 Config / Option 的值** —— 选中名字按 `Alt+B`（或在 `.def` 里右键），只查这一个：直接跳到编译生成的
 那个 `#define`（`Build/.../SCT/<文件名>.h`，没有就退到 `Config.env` / `Project.env` / `.conv`），状态栏显示值。
