@@ -1,6 +1,6 @@
 # BIOS Buddy 使用指南
 
-- V 0.1.6
+- V 0.1.7
 
 ---
 
@@ -10,14 +10,14 @@
 
 ![侧边栏](images/sidebar.png)
 
-一共五个分组：
+侧栏分组：
 
 | 分组 | 里面是什么 |
 | --- | --- |
 | **BIOS Current Info** | 第一行选版本文件（齿轮），下面是从文件里读出来的字段和当前值 |
 | **BIOS Build Action** | Formal / Test 两条改版本的行，加若干条编译行 |
-| **SVN Operation** | 默认 Update 和 Clean & Revert |
-| **Git Operation** | 默认 Update 和 Reset & Clean |
+| **SVN Operation** | 当前目录位于 SVN 工作副本中时显示，默认 Update 和 Clean & Revert |
+| **Git Operation** | 当前目录位于 Git 工作区中时显示，默认 Update 和 Reset & Clean |
 | **Tools** | GUID、COM、文本比较、二进制编辑，以及注释助手 |
 
 **Comment Assistant（注释助手）**：选中连续多行后，点击 Tools 中的工具行或编辑器右键菜单，
@@ -45,6 +45,7 @@ Project 生成 `//[-start-yyyyMMdd-NAME000001-add]//` 与对应的 `end` 标记�
 
 ## 3. SVN / Git
 
+- 以第一个工作区文件夹为当前目录，向上查找仓库标记。因此打开仓库的子目录也能识别，同时支持 Git worktree 和子模块。新建仓库后，点侧栏的刷新按钮重新检测。
 - 点行就直接在集成终端里执行，命令可以自己改。
 - 鼠标移到行尾出现 `▶`（执行）和 `✎`（编辑命令）；右键能重命名、隐藏。
 - 命令里写 `{root}` 会展开成仓库根目录。

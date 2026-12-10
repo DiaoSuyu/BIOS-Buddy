@@ -2,7 +2,7 @@
   "name": "bios-buddy",
   "displayName": "BIOS Buddy",
   "description": "Designed to speed up BIOS builds and eliminate repetitive manual work.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "SuyuDiao",
   "icon": "media/bios.png",
   "license": "MIT",
