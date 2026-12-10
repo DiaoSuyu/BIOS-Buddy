@@ -21,6 +21,7 @@ BIOS Buddy
 - **Version rows** bump Formal / Test and show a diff first — they never compile.
 - **Build rows** run one script each; click to run, `+` on the group title adds another.
 - **SVN / Git rows** run in the integrated terminal; hover for ▶ / ✎, right-click to rename or hide.
+- The sidebar shows Git or SVN only when the first workspace folder is inside the corresponding working copy. After initializing a repository, click **Refresh** in the BIOS Buddy sidebar.
 - Drag to reorder anything; `↺` in the view title bar restores the default order (your own rows stay).
 
 ## Tools

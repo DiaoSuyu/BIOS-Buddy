@@ -573,10 +573,36 @@ class BiosPanelProvider {
         this.onDidChangeTreeData = this._onDidChangeTreeData.event;
         this.dragMimeTypes = [ITEM_DND_MIME];
         this.dropMimeTypes = [ITEM_DND_MIME, 'text/uri-list']; // uri-list: files dragged in from the Explorer
+        this.gitAvailable = false;
+        this.svnAvailable = false;
+        this.detectionVersion = 0;
         // Used by the one-click collapse: mark every group Collapsed so VS Code redraws them shut
         this.allCollapsed = false;
     }
-    refresh() { this._onDidChangeTreeData.fire(); }
+    visibleGroups() {
+        return GROUP_ELEMENTS.filter(({ id }) => {
+            if (id === 'svnops')
+                return this.svnAvailable;
+            if (id === 'gitops')
+                return this.gitAvailable;
+            return true;
+        });
+    }
+    async refreshVcsGroups() {
+        const version = ++this.detectionVersion;
+        const [git, svn] = await Promise.all([(0, vcsOps_1.vcsWorkingDirFor)('git'), (0, vcsOps_1.vcsWorkingDirFor)('svn')]);
+        if (version !== this.detectionVersion)
+            return;
+        if (this.gitAvailable === !!git && this.svnAvailable === !!svn)
+            return;
+        this.gitAvailable = !!git;
+        this.svnAvailable = !!svn;
+        this.refresh();
+    }
+    refresh() {
+        this._onDidChangeTreeData.fire();
+        syncTreeToggleKey(this.visibleGroups());
+    }
     forceCollapse(collapsed) {
         if (this.allCollapsed === collapsed)
             return;
@@ -968,9 +994,8 @@ class BiosPanelProvider {
     getChildren(element) {
         try {
             if (!element) {
-                // Top level: five groups (the version-file column now lives inside Current Info)
-                // Note: return the same object instances (see GROUP_ELEMENTS); never build new objects here.
-                return GROUP_ELEMENTS.slice();
+                // Keep the same node instances so reveal() can find them.
+                return this.visibleGroups();
             }
             if (element.kind !== 'group') {
                 // Leaf info/action nodes have no children
@@ -1119,13 +1144,20 @@ async function runVcsAction(arg, only) {
     if (!target) {
         const cfg = vscode.workspace.getConfiguration('biosBuddy');
         const tools = only ? [only] : ['svn', 'git'];
-        const items = tools.flatMap(tool => getVcsActions(cfg, tool).map(a => ({
+        const availableDirs = await Promise.all(tools.map(tool => (0, vcsOps_1.vcsWorkingDirFor)(tool)));
+        const items = tools.filter((_tool, index) => availableDirs[index]).flatMap(tool => getVcsActions(cfg, tool).map(a => ({
             label: a.label,
             description: vcsLabelOf(tool),
             detail: a.steps.join('  ·  '),
             tool,
             action: a,
         })));
+        if (!items.length) {
+            void vscode.window.showInformationMessage(only
+                ? `BIOS Buddy: The workspace is not inside a ${vcsLabelOf(only)} working copy.`
+                : 'BIOS Buddy: No Git or SVN working copy detected for the workspace.');
+            return;
+        }
         const picked = await vscode.window.showQuickPick(items, {
             title: only ? `Run a ${vcsLabelOf(only)} action` : 'Run an SVN / Git action',
             placeHolder: 'Pick an action to run',
@@ -1136,23 +1168,28 @@ async function runVcsAction(arg, only) {
         target = { tool: picked.tool, action: picked.action };
     }
     const { tool, action } = target;
+    const dir = await (0, vcsOps_1.vcsWorkingDirFor)(tool);
+    if (!dir) {
+        void vscode.window.showErrorMessage(`BIOS Buddy: No ${vcsLabelOf(tool)} working copy detected for "${action.label}".`);
+        return;
+    }
     // Unmodified preset → the built-in flow (clean has to diff, preview, delete and verify, which one command cannot do)
     switch (action.builtin) {
-        case 'svnUpdate': return (0, vcsOps_1.svnUpdate)();
+        case 'svnUpdate': return (0, vcsOps_1.svnUpdate)(dir);
         case 'svnClean': {
             // Clean deletes untracked files in .vscode, settings.json included,
             // so snapshot first and restore afterwards — nobody has to reconfigure.
             mirrorOwnedSettings();
             snapshotDotVscode();
-            await (0, vcsOps_1.svnClean)();
+            await (0, vcsOps_1.svnClean)(dir);
             watchDotVscode();
             return;
         }
-        case 'gitUpdate': return (0, vcsOps_1.gitUpdate)();
+        case 'gitUpdate': return (0, vcsOps_1.gitUpdate)(dir);
         case 'gitResetClean': {
             mirrorOwnedSettings();
             snapshotDotVscode();
-            await (0, vcsOps_1.gitResetClean)();
+            await (0, vcsOps_1.gitResetClean)(dir);
             watchDotVscode();
             return;
         }
@@ -1162,17 +1199,9 @@ async function runVcsAction(arg, only) {
         vscode.window.showErrorMessage(`BIOS Buddy: "${action.label}" has no command.`);
         return;
     }
-    const root = await (0, vcsOps_1.vcsRootFor)(tool);
-    if (!root) {
-        vscode.window.showErrorMessage(`BIOS Buddy: "${workspaceRootOrEmpty()}" is not inside a ${vcsLabelOf(tool)} working copy, so "${action.label}" has nothing to run against.`);
-        return;
-    }
     // Always through a terminal: update / pull may ask for credentials or need conflict resolution, and only a terminal can do that
-    const steps = action.steps.map(s => (0, vcsActions_1.expandStep)(s, root));
-    (0, vcsOps_1.runStepsInTerminal)(tool, action.label, root, steps);
-}
-function workspaceRootOrEmpty() {
-    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
+    const steps = action.steps.map(s => (0, vcsActions_1.expandStep)(s, dir));
+    (0, vcsOps_1.runStepsInTerminal)(tool, action.label, dir, steps);
 }
 /** Palette entry point: resolve the action in force by id and run it (a user-edited one runs as edited) */
 async function runVcsActionById(tool, id) {
@@ -1671,8 +1700,8 @@ const TOP_GROUPS = PANEL_GROUPS;
 let panelTree;
 // Which groups are open right now (kept in sync with clicks); the title-bar button uses it to pick collapse or expand
 const openGroups = new Set(TOP_GROUPS);
-function syncTreeToggleKey() {
-    void vscode.commands.executeCommand('setContext', 'biosTreeOpen', openGroups.size > 0);
+function syncTreeToggleKey(groups = panelProvider.visibleGroups()) {
+    void vscode.commands.executeCommand('setContext', 'biosTreeOpen', groups.some(({ id }) => openGroups.has(id)));
 }
 async function expandOneGroup(view, id) {
     const node = groupElement(id);
@@ -1696,7 +1725,8 @@ async function setGroupsExpanded(open) {
         await new Promise(resolve => setTimeout(resolve, 0)); // Let that redraw land first
         openGroups.clear();
         let failed = 0;
-        for (const id of TOP_GROUPS) {
+        const groups = panelProvider.visibleGroups();
+        for (const { id } of groups) {
             let ok = await expandOneGroup(panelTree, id);
             if (!ok) {
                 // The first attempt fails while the view is still showing or the sidebar is not ready — wait a frame and retry
@@ -1708,8 +1738,8 @@ async function setGroupsExpanded(open) {
             else
                 failed++;
         }
-        // None of the five worked: clear the flags and redraw once so at least the icon matches reality
-        if (failed === TOP_GROUPS.length)
+        // If no visible group expanded, redraw once so the icon matches reality.
+        if (failed === groups.length)
             panelProvider.refresh();
     }
     else {
@@ -1828,9 +1858,18 @@ function activate(context) {
         showCollapseAll: false, // The built-in collapse-all duplicates our button, so turn it off
     }), vscode.commands.registerCommand('biosBuddy.expandAll', () => setGroupsExpanded(true)), vscode.commands.registerCommand('biosBuddy.collapseAll', () => setGroupsExpanded(false)), vscode.commands.registerCommand('biosBuddy.formalVersion', () => runFormalVersion()), vscode.commands.registerCommand('biosBuddy.testVersion', () => runTestVersion()), vscode.commands.registerCommand('biosBuddy.runBuildTarget', (arg) => runBuildTarget(arg)), vscode.commands.registerCommand('biosBuddy.buildOnly', () => runBuildTarget({ target: presetBuild(vscode.workspace.getConfiguration('biosBuddy')) })), vscode.commands.registerCommand('biosBuddy.addBuild', () => addBuild()), vscode.commands.registerCommand('biosBuddy.configureBuildScript', (arg) => configureBuildScript(arg)), vscode.commands.registerCommand('biosBuddy.renameBuild', (arg) => renameBuild(arg)), vscode.commands.registerCommand('biosBuddy.setBuildArgs', (arg) => setBuildArgs(arg)), vscode.commands.registerCommand('biosBuddy.deleteBuild', (arg) => deleteBuild(arg)), vscode.commands.registerCommand('biosBuddy.restoreBuild', (arg) => restoreBuildTarget(arg)), vscode.commands.registerCommand('biosBuddy.restoreBuildDefaults', () => restoreBuildDefaults()), vscode.commands.registerCommand('biosBuddy.reselectBuildFields', (mode) => reselectBuildFields(mode)), vscode.commands.registerCommand('biosBuddy.svnUpdate', () => runVcsActionById('svn', 'svnUpdate')), vscode.commands.registerCommand('biosBuddy.svnCleanRevert', () => runVcsActionById('svn', 'svnCleanRevert')), vscode.commands.registerCommand('biosBuddy.gitUpdate', () => runVcsActionById('git', 'gitUpdate')), vscode.commands.registerCommand('biosBuddy.gitResetClean', () => runVcsActionById('git', 'gitResetClean')), 
     // SVN and Git buttons are split per group so the tooltip reads "Edit SVN Command", not "Edit SVN / Git Command"
-    vscode.commands.registerCommand('biosBuddy.runVcsAction', (arg) => runVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.runSvnAction', (arg) => runVcsAction(arg, 'svn')), vscode.commands.registerCommand('biosBuddy.runGitAction', (arg) => runVcsAction(arg, 'git')), vscode.commands.registerCommand('biosBuddy.addSvnAction', (arg) => addVcsAction(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.addGitAction', (arg) => addVcsAction(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.editSvnAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.editGitAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameSvnAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameGitAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.resetVcsAction', (arg) => resetVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteSvnAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteGitAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreGitAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.restoreGitDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.configurePaths', () => configurePaths()), vscode.commands.registerCommand('biosBuddy.configureDefFile', () => configureDefFile()), vscode.commands.registerCommand('biosBuddy.configureBuildBat', (arg) => configureBuildScript(arg)), vscode.commands.registerCommand('biosBuddy.addInfoField', () => addInfoField()), vscode.commands.registerCommand('biosBuddy.resetInfoFields', () => resetInfoFields()), vscode.commands.registerCommand('biosBuddy.removeInfoField', (el) => removeInfoField(el)), vscode.commands.registerCommand('biosBuddy.moveItemUp', (el) => moveItem(el, -1)), vscode.commands.registerCommand('biosBuddy.moveItemDown', (el) => moveItem(el, 1)), vscode.commands.registerCommand('biosBuddy.refresh', () => panelProvider.refresh()), vscode.commands.registerCommand('biosBuddy.resetOrder', () => resetItemOrder()), vscode.workspace.onDidChangeConfiguration(e => {
+    vscode.commands.registerCommand('biosBuddy.runVcsAction', (arg) => runVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.runSvnAction', (arg) => runVcsAction(arg, 'svn')), vscode.commands.registerCommand('biosBuddy.runGitAction', (arg) => runVcsAction(arg, 'git')), vscode.commands.registerCommand('biosBuddy.addSvnAction', (arg) => addVcsAction(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.addGitAction', (arg) => addVcsAction(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.editSvnAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.editGitAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameSvnAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameGitAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.resetVcsAction', (arg) => resetVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteSvnAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteGitAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreGitAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.restoreGitDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.configurePaths', () => configurePaths()), vscode.commands.registerCommand('biosBuddy.configureDefFile', () => configureDefFile()), vscode.commands.registerCommand('biosBuddy.configureBuildBat', (arg) => configureBuildScript(arg)), vscode.commands.registerCommand('biosBuddy.addInfoField', () => addInfoField()), vscode.commands.registerCommand('biosBuddy.resetInfoFields', () => resetInfoFields()), vscode.commands.registerCommand('biosBuddy.removeInfoField', (el) => removeInfoField(el)), vscode.commands.registerCommand('biosBuddy.moveItemUp', (el) => moveItem(el, -1)), vscode.commands.registerCommand('biosBuddy.moveItemDown', (el) => moveItem(el, 1)), vscode.commands.registerCommand('biosBuddy.refresh', () => {
+        panelProvider.refresh();
+        return panelProvider.refreshVcsGroups();
+    }), vscode.commands.registerCommand('biosBuddy.resetOrder', () => resetItemOrder()), vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        panelProvider.refresh();
+        void panelProvider.refreshVcsGroups();
+    }), vscode.workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('biosBuddy'))
             panelProvider.refresh();
+        if (e.affectsConfiguration('biosBuddy.defFile') || e.affectsConfiguration('biosBuddy.buildBat')) {
+            void panelProvider.refreshVcsGroups();
+        }
     }));
     // Keep the collapse-all / expand-all button in sync with manual clicks
     if (panelTree) {
@@ -1849,7 +1888,8 @@ function activate(context) {
             syncTreeToggleKey();
         }));
     }
-    syncTreeToggleKey(); // All five groups start expanded, so the button offers collapse-all
+    syncTreeToggleKey(); // Visible groups start expanded.
+    void panelProvider.refreshVcsGroups();
 }
 function deactivate() { }
 // ---------------------------------------------------------------------------
