@@ -10,7 +10,7 @@ import { registerSerialConsole } from './serialPort';
 import { registerTextCompare } from './textCompare';
 import {
     svnUpdate, svnClean, gitUpdate, gitResetClean,
-    vcsRootFor, runStepsInTerminal,
+    vcsWorkingDirFor, runStepsInTerminal,
 } from './vcsOps';
 import {
     VcsAction, VcsTool,
@@ -608,7 +608,7 @@ interface DndPayload {
 // The five top-level groups. The objects must be reused: TreeView.reveal() matches by identity,
 // so a fresh { kind:'group', id } on every getChildren makes "expand all" fail silently.
 const PANEL_GROUPS = ['version', 'actions', 'svnops', 'gitops', 'tools'] as const;
-const GROUP_ELEMENTS: ElementKind[] = PANEL_GROUPS.map(id => ({ kind: 'group', id }));
+const GROUP_ELEMENTS: Extract<ElementKind, { kind: 'group' }>[] = PANEL_GROUPS.map(id => ({ kind: 'group', id }));
 
 function groupElement(id: string): ElementKind | undefined {
     return GROUP_ELEMENTS.find(g => g.kind === 'group' && g.id === id);
@@ -624,7 +624,32 @@ export class BiosPanelProvider implements vscode.TreeDataProvider<ElementKind>,
 
     constructor(private readonly ctx: vscode.ExtensionContext) { }
 
-    refresh() { this._onDidChangeTreeData.fire(); }
+    private gitAvailable = false;
+    private svnAvailable = false;
+    private detectionVersion = 0;
+
+    visibleGroups() {
+        return GROUP_ELEMENTS.filter(({ id }) => {
+            if (id === 'svnops') return this.svnAvailable;
+            if (id === 'gitops') return this.gitAvailable;
+            return true;
+        });
+    }
+
+    async refreshVcsGroups(): Promise<void> {
+        const version = ++this.detectionVersion;
+        const [git, svn] = await Promise.all([vcsWorkingDirFor('git'), vcsWorkingDirFor('svn')]);
+        if (version !== this.detectionVersion) return;
+        if (this.gitAvailable === !!git && this.svnAvailable === !!svn) return;
+        this.gitAvailable = !!git;
+        this.svnAvailable = !!svn;
+        this.refresh();
+    }
+
+    refresh() {
+        this._onDidChangeTreeData.fire();
+        syncTreeToggleKey(this.visibleGroups());
+    }
 
     // Used by the one-click collapse: mark every group Collapsed so VS Code redraws them shut
     private allCollapsed = false;
@@ -1005,9 +1030,8 @@ export class BiosPanelProvider implements vscode.TreeDataProvider<ElementKind>,
     getChildren(element?: ElementKind): ElementKind[] {
         try {
             if (!element) {
-                // Top level: five groups (the version-file column now lives inside Current Info)
-                // Note: return the same object instances (see GROUP_ELEMENTS); never build new objects here.
-                return GROUP_ELEMENTS.slice();
+                // Keep the same node instances so reveal() can find them.
+                return this.visibleGroups();
             }
             if (element.kind !== 'group') {
                 // Leaf info/action nodes have no children
@@ -1162,7 +1186,8 @@ export async function runVcsAction(arg?: unknown, only?: VcsTool): Promise<void>
     if (!target) {
         const cfg = vscode.workspace.getConfiguration('biosBuddy');
         const tools: VcsTool[] = only ? [only] : ['svn', 'git'];
-        const items = tools.flatMap(tool =>
+        const availableDirs = await Promise.all(tools.map(tool => vcsWorkingDirFor(tool)));
+        const items = tools.filter((_tool, index) => availableDirs[index]).flatMap(tool =>
             getVcsActions(cfg, tool).map(a => ({
                 label: a.label,
                 description: vcsLabelOf(tool),
@@ -1170,6 +1195,12 @@ export async function runVcsAction(arg?: unknown, only?: VcsTool): Promise<void>
                 tool,
                 action: a,
             })));
+        if (!items.length) {
+            void vscode.window.showInformationMessage(only
+                ? `BIOS Buddy: The workspace is not inside a ${vcsLabelOf(only)} working copy.`
+                : 'BIOS Buddy: No Git or SVN working copy detected for the workspace.');
+            return;
+        }
         const picked = await vscode.window.showQuickPick(items, {
             title: only ? `Run a ${vcsLabelOf(only)} action` : 'Run an SVN / Git action',
             placeHolder: 'Pick an action to run',
@@ -1180,24 +1211,29 @@ export async function runVcsAction(arg?: unknown, only?: VcsTool): Promise<void>
     }
 
     const { tool, action } = target;
+    const dir = await vcsWorkingDirFor(tool);
+    if (!dir) {
+        void vscode.window.showErrorMessage(`BIOS Buddy: No ${vcsLabelOf(tool)} working copy detected for "${action.label}".`);
+        return;
+    }
 
     // Unmodified preset → the built-in flow (clean has to diff, preview, delete and verify, which one command cannot do)
     switch (action.builtin) {
-        case 'svnUpdate': return svnUpdate();
+        case 'svnUpdate': return svnUpdate(dir);
         case 'svnClean': {
             // Clean deletes untracked files in .vscode, settings.json included,
             // so snapshot first and restore afterwards — nobody has to reconfigure.
             mirrorOwnedSettings();
             snapshotDotVscode();
-            await svnClean();
+            await svnClean(dir);
             watchDotVscode();
             return;
         }
-        case 'gitUpdate': return gitUpdate();
+        case 'gitUpdate': return gitUpdate(dir);
         case 'gitResetClean': {
             mirrorOwnedSettings();
             snapshotDotVscode();
-            await gitResetClean();
+            await gitResetClean(dir);
             watchDotVscode();
             return;
         }
@@ -1209,19 +1245,9 @@ export async function runVcsAction(arg?: unknown, only?: VcsTool): Promise<void>
         return;
     }
 
-    const root = await vcsRootFor(tool);
-    if (!root) {
-        vscode.window.showErrorMessage(
-            `BIOS Buddy: "${workspaceRootOrEmpty()}" is not inside a ${vcsLabelOf(tool)} working copy, so "${action.label}" has nothing to run against.`);
-        return;
-    }
     // Always through a terminal: update / pull may ask for credentials or need conflict resolution, and only a terminal can do that
-    const steps = action.steps.map(s => expandStep(s, root));
-    runStepsInTerminal(tool, action.label, root, steps);
-}
-
-function workspaceRootOrEmpty(): string {
-    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
+    const steps = action.steps.map(s => expandStep(s, dir));
+    runStepsInTerminal(tool, action.label, dir, steps);
 }
 
 /** Palette entry point: resolve the action in force by id and run it (a user-edited one runs as edited) */
@@ -1748,8 +1774,8 @@ let panelTree: vscode.TreeView<ElementKind> | undefined;
 // Which groups are open right now (kept in sync with clicks); the title-bar button uses it to pick collapse or expand
 const openGroups = new Set<string>(TOP_GROUPS);
 
-function syncTreeToggleKey() {
-    void vscode.commands.executeCommand('setContext', 'biosTreeOpen', openGroups.size > 0);
+function syncTreeToggleKey(groups = panelProvider.visibleGroups()) {
+    void vscode.commands.executeCommand('setContext', 'biosTreeOpen', groups.some(({ id }) => openGroups.has(id)));
 }
 
 async function expandOneGroup(view: vscode.TreeView<ElementKind>, id: string): Promise<boolean> {
@@ -1772,7 +1798,8 @@ async function setGroupsExpanded(open: boolean) {
         await new Promise(resolve => setTimeout(resolve, 0));   // Let that redraw land first
         openGroups.clear();
         let failed = 0;
-        for (const id of TOP_GROUPS) {
+        const groups = panelProvider.visibleGroups();
+        for (const { id } of groups) {
             let ok = await expandOneGroup(panelTree, id);
             if (!ok) {
                 // The first attempt fails while the view is still showing or the sidebar is not ready — wait a frame and retry
@@ -1781,8 +1808,8 @@ async function setGroupsExpanded(open: boolean) {
             }
             if (ok) openGroups.add(id); else failed++;
         }
-        // None of the five worked: clear the flags and redraw once so at least the icon matches reality
-        if (failed === TOP_GROUPS.length) panelProvider.refresh();
+        // If no visible group expanded, redraw once so the icon matches reality.
+        if (failed === groups.length) panelProvider.refresh();
     } else {
         openGroups.clear();
         // The tree view has no collapse API, so use VS Code's own Collapse All command
@@ -1938,10 +1965,20 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('biosBuddy.removeInfoField', (el?: ElementKind) => removeInfoField(el)),
         vscode.commands.registerCommand('biosBuddy.moveItemUp',   (el?: ElementKind) => moveItem(el, -1)),
         vscode.commands.registerCommand('biosBuddy.moveItemDown', (el?: ElementKind) => moveItem(el, 1)),
-        vscode.commands.registerCommand('biosBuddy.refresh',          () => panelProvider.refresh()),
+        vscode.commands.registerCommand('biosBuddy.refresh', () => {
+            panelProvider.refresh();
+            return panelProvider.refreshVcsGroups();
+        }),
         vscode.commands.registerCommand('biosBuddy.resetOrder',       () => resetItemOrder()),
+        vscode.workspace.onDidChangeWorkspaceFolders(() => {
+            panelProvider.refresh();
+            void panelProvider.refreshVcsGroups();
+        }),
         vscode.workspace.onDidChangeConfiguration(e => {
             if (e.affectsConfiguration('biosBuddy')) panelProvider.refresh();
+            if (e.affectsConfiguration('biosBuddy.defFile') || e.affectsConfiguration('biosBuddy.buildBat')) {
+                void panelProvider.refreshVcsGroups();
+            }
         }),
     );
 
@@ -1962,7 +1999,8 @@ export function activate(context: vscode.ExtensionContext) {
             }),
         );
     }
-    syncTreeToggleKey();          // All five groups start expanded, so the button offers collapse-all
+    syncTreeToggleKey();          // Visible groups start expanded.
+    void panelProvider.refreshVcsGroups();
 }
 
 export function deactivate() {}

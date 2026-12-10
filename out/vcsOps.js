@@ -13,11 +13,8 @@
 // Every action (update, clean, custom commands) runs in the integrated terminal,
 // because update / pull may ask for credentials or need manual conflict resolution.
 //
-// The point: nothing is spawned in the background after a click.
-// It used to probe with `svn --version` and `svn info --show-item wc-root` first — seconds on a big working copy —
-// before anything reached the terminal. Now the command is written the moment the confirmation closes,
-// the working directory is the folder VS Code has open, and every command targets ` .`,
-// so svn / git walk up to the working copy root themselves.
+// Detect working copies from local metadata. Run commands from the open folder
+// so relative paths and SVN operation scope stay the same in a subfolder.
 // ---------------------------------------------------------------------------
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -56,7 +53,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.runInTerminal = runInTerminal;
 exports.deleteCommands = deleteCommands;
 exports.splitArgs = splitArgs;
-exports.vcsRootFor = vcsRootFor;
+exports.vcsWorkingDirFor = vcsWorkingDirFor;
 exports.runStepsInTerminal = runStepsInTerminal;
 exports.svnUpdate = svnUpdate;
 exports.parseSvnStatus = parseSvnStatus;
@@ -76,7 +73,7 @@ const qt = (p) => '"' + p + '"';
 // Target root
 // ---------------------------------------------------------------------------
 /** The open workspace folder first; without one, fall back to the folder holding the configured def / bat */
-function workspaceDir() {
+async function workspaceDir() {
     const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (ws)
         return ws;
@@ -87,12 +84,10 @@ function workspaceDir() {
             continue;
         const p = raw.replace(/\$\{workspaceFolder\}/g, '').replace(/[\\/]+$/, '');
         try {
-            if (fs.existsSync(raw) && fs.statSync(raw).isDirectory())
-                return raw;
-            if (fs.existsSync(p))
-                return fs.statSync(p).isDirectory() ? p : path.dirname(p);
+            const stat = await fs.promises.stat(p);
+            return stat.isDirectory() ? p : path.dirname(p);
         }
-        catch { /* ignore */ }
+        catch { /* Try the other configured path. */ }
     }
     return '';
 }
@@ -192,13 +187,59 @@ function splitArgs(line) {
     return out;
 }
 /**
- * Working directory for these commands: the folder VS Code has open.
- * It used to spawn `svn info --show-item wc-root` / `git rev-parse` to find the
- * repository root, so every click waited on it. Nothing external runs now — the
- * command reaches the terminal immediately.
+ * Return the existing command directory if it belongs to a working copy.
+ * Git worktrees and submodules can point to their metadata with a .git file.
  */
-function vcsRootFor(_tool) {
-    return workspaceDir() || null;
+async function vcsWorkingDirFor(tool) {
+    const dir = await workspaceDir();
+    if (!dir)
+        return null;
+    let current;
+    try {
+        current = await fs.promises.realpath(dir);
+    }
+    catch {
+        return null;
+    }
+    for (;;) {
+        const marker = path.join(current, tool === 'git' ? '.git' : '.svn');
+        try {
+            const stat = await fs.promises.stat(marker);
+            if (tool === 'svn' && stat.isDirectory()) {
+                await fs.promises.access(path.join(marker, 'wc.db'));
+                return dir;
+            }
+            if (tool === 'git') {
+                // Stay within the nearest .git boundary, even if its metadata is invalid.
+                try {
+                    let metadata = marker;
+                    if (!stat.isDirectory()) {
+                        if (!stat.isFile() || stat.size > 4096)
+                            return null;
+                        const contents = await fs.promises.readFile(marker, 'utf8');
+                        const gitDir = /^gitdir: ([^\r\n]+)\r?\n?$/.exec(contents)?.[1];
+                        if (!gitDir)
+                            return null;
+                        metadata = path.resolve(current, gitDir);
+                    }
+                    await fs.promises.access(path.join(metadata, 'HEAD'));
+                    return dir;
+                }
+                catch {
+                    return null;
+                }
+            }
+        }
+        catch (error) {
+            const code = error.code;
+            if (code !== 'ENOENT' && code !== 'ENOTDIR')
+                return null;
+        }
+        const parent = path.dirname(current);
+        if (parent === current)
+            return null;
+        current = parent;
+    }
 }
 /**
  * Every action command goes through the terminal: credentials and conflicts need interaction.
@@ -211,12 +252,7 @@ function runStepsInTerminal(tool, _title, root, steps) {
 // ---------------------------------------------------------------------------
 // SVN Update
 // ---------------------------------------------------------------------------
-async function svnUpdate() {
-    const dir = workspaceDir();
-    if (!dir) {
-        vscode.window.showErrorMessage('BIOS Buddy: no workspace folder for SVN commands.');
-        return;
-    }
+async function svnUpdate(dir) {
     runInTerminal('BIOS SVN', dir, ['svn update']);
 }
 /** Turn escaped XML content back into a real path (svn escapes special characters, including &#xx; entities) */
@@ -273,12 +309,7 @@ function leftoverLines(statusOut) {
 function pullFlag(mode) {
     return mode === 'rebase' ? '--rebase' : (mode === 'merge' ? '--no-rebase' : '--ff-only');
 }
-async function svnClean() {
-    const dir = workspaceDir();
-    if (!dir) {
-        vscode.window.showErrorMessage('BIOS Buddy: no workspace folder for SVN commands.');
-        return;
-    }
+async function svnClean(dir) {
     const removeIgnored = cfg().get('svnCleanRemoveIgnored', true);
     // The confirmation appears at once, with no svn command run first; confirming executes
     const okToDelete = await mustConfirm(`SVN Clean will revert every local change and delete all unversioned${removeIgnored ? ' and ignored' : ''} files.`, [
@@ -313,12 +344,7 @@ async function svnClean() {
 // ---------------------------------------------------------------------------
 // Git Update
 // ---------------------------------------------------------------------------
-async function gitUpdate() {
-    const dir = workspaceDir();
-    if (!dir) {
-        vscode.window.showErrorMessage('BIOS Buddy: no workspace folder for Git commands.');
-        return;
-    }
+async function gitUpdate(dir) {
     const c = cfg();
     const sub = c.get('gitUpdateSubmodules', false);
     const flag = pullFlag(c.get('gitPullMode', 'ff-only'));
@@ -334,12 +360,7 @@ async function gitUpdate() {
 // ---------------------------------------------------------------------------
 // Git Reset & Clean
 // ---------------------------------------------------------------------------
-async function gitResetClean() {
-    const dir = workspaceDir();
-    if (!dir) {
-        vscode.window.showErrorMessage('BIOS Buddy: no workspace folder for Git commands.');
-        return;
-    }
+async function gitResetClean(dir) {
     const sub = cfg().get('gitUpdateSubmodules', false);
     const go = await mustConfirm('Git Reset & Clean will discard ALL local changes and delete every untracked / ignored path.', [
         `Folder: ${dir}`,
