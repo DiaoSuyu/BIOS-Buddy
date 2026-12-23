@@ -4,8 +4,7 @@ import { CommentAction, CommentStyle, commentPair, lastSelectedLine, wrapComment
 let busy = false;
 
 function openCommentSettings(): Thenable<unknown> {
-    const keys = ['commentProjectName', 'commentProjectCounter', 'commentLcfcAdd', 'commentLcfcModify', 'commentLcfcRemove'];
-    return vscode.commands.executeCommand('workbench.action.openSettings', keys.map(key => `@id:biosBuddy.${key}`).join(' '));
+    return vscode.commands.executeCommand('biosBuddy.projectSettings');
 }
 
 export function registerCommentAssistant(context: vscode.ExtensionContext): void {
@@ -32,7 +31,7 @@ async function wrapSelection(): Promise<void> {
             choices.push({ label: `${style === 'lcfc' ? 'LCFC' : 'Project'}: ${action}`, style, action });
         }
     }
-    choices.push({ label: '$(gear) Settings', description: 'Configure your name, counter and LCFC comment content' });
+    choices.push({ label: '$(gear) Settings', description: 'Project, author, counter and LCFC templates' });
     const choice = await vscode.window.showQuickPick(choices, { title: 'Comment Assistant', placeHolder: 'Wrap selected lines (or the current line)' });
     if (!choice) return;
     if (!choice.style || !choice.action) {

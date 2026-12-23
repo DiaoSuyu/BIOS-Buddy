@@ -1,0 +1,100 @@
+{
+  "scopeName": "source.bios-common",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.bios",
+      "match": "//.*$"
+    },
+    {
+      "name": "comment.block.bios",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "meta.preprocessor.include.bios",
+      "match": "^\\s*(#\\s*(?:include|include_next))\\s*(<[^>]+>|\"[^\"]+\")",
+      "captures": {
+        "1": {
+          "name": "keyword.control.directive.include.bios"
+        },
+        "2": {
+          "name": "string.quoted.other.include.bios"
+        }
+      }
+    },
+    {
+      "match": "^\\s*(#\\s*(?:define|undef))\\s+([a-zA-Z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.directive.define.bios"
+        },
+        "2": {
+          "name": "entity.name.function.preprocessor.bios"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.directive.bios",
+      "match": "^\\s*#\\s*(?:if|ifdef|ifndef|elif|else|endif|define|undef|include|pragma|error|warning|line|region|endregion)\\b"
+    },
+    {
+      "name": "string.quoted.double.bios",
+      "begin": "(?:\\bL)?\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.bios",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.bios",
+      "begin": "(?:\\bL)?'",
+      "end": "'|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.bios",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "include": "#literals"
+    },
+    {
+      "name": "variable.other.constant.bios",
+      "match": "(?i:\\b(?:Config|Option|Set)_\\w+\\b)"
+    },
+    {
+      "name": "keyword.operator.bios",
+      "match": "[-+*/%&|^~!=<>?:]+"
+    },
+    {
+      "name": "punctuation.separator.bios",
+      "match": ","
+    }
+  ],
+  "repository": {
+    "literals": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hexadecimal.bios",
+          "match": "\\b0[xX][0-9a-fA-F]+[uUlL]*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.bios",
+          "match": "\\b0[bB][01]+[uUlL]*\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.bios",
+          "match": "\\b\\d+(?:\\.\\d+)?[uUlL]*\\b"
+        },
+        {
+          "name": "constant.language.boolean.bios",
+          "match": "(?i:\\b(?:true|false|null)\\b)"
+        }
+      ]
+    }
+  }
+}

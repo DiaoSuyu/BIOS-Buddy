@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-__NONCE__'; script-src 'nonce-__NONCE__'; form-action 'none'">
+<title>Project &amp; Comment Settings</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}
+body{margin:0;padding:24px;color:var(--vscode-foreground);font:var(--vscode-font-size)/1.45 var(--vscode-font-family)}
+form{max-width:520px;margin:2vh auto}
+h1{font-size:1.45em;font-weight:500;margin:0 0 20px}
+fieldset{margin:0;border:0;padding:0;min-width:0}
+label{display:grid;gap:5px;font-weight:500;min-width:0}
+small,#status{font-size:inherit;font-weight:400;color:var(--vscode-descriptionForeground)}
+small{display:block;margin-top:5px;font-size:.94em}
+input,button{font:inherit;border-radius:3px;border:1px solid var(--vscode-input-border,transparent)}
+input{min-width:0;width:100%;height:30px;padding:4px 8px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font-weight:400}
+input::placeholder{color:var(--vscode-input-placeholderForeground)}
+input:disabled{opacity:.55}
+input:focus,button:focus-visible,summary:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}
+.comments{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(120px,1fr);gap:12px;margin-top:18px}
+details{margin:18px 0;border-block:1px solid var(--vscode-panel-border);padding:10px 0}
+summary{cursor:pointer;font-weight:500}
+details label{grid-template-columns:64px 1fr;align-items:center;font-size:.94em;margin-top:10px}
+footer{display:flex;align-items:center;gap:12px}
+#status{flex:1;overflow-wrap:anywhere}
+#status.error{color:var(--vscode-errorForeground)}
+button{cursor:pointer;padding:4px 17px;color:var(--vscode-button-foreground);background:var(--vscode-button-background)}
+button:hover{background:var(--vscode-button-hoverBackground)}
+button:disabled{opacity:.55;cursor:default}
+.workspace{display:flex;align-items:baseline;gap:10px;justify-content:space-between}
+#match{padding:0;border:none;background:transparent;color:var(--vscode-textLink-foreground);white-space:nowrap;font-size:.94em}
+#match:hover{text-decoration:underline}
+@media(max-width:360px){body{padding:16px}.comments{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<form>
+<h1>Project &amp; Comments</h1>
+<fieldset disabled>
+<label>Project name<input name="projectName" placeholder="MTL3" autocomplete="off"></label>
+<div class="workspace"><small id="workspace"></small><button type="button" id="match" hidden>Find version file</button></div>
+<div class="comments">
+<label>Comment author<input name="commentProjectName" autocomplete="off" placeholder="Your name"></label>
+<label>Comment counter<input name="commentProjectCounter" autocomplete="off" inputmode="numeric" pattern="[0-9]+" required></label>
+</div>
+<small id="example"></small>
+<details>
+<summary>LCFC templates</summary>
+<label>ADD<input name="commentLcfcAdd" required></label>
+<label>MODIFY<input name="commentLcfcModify" required></label>
+<label>REMOVE<input name="commentLcfcRemove" required></label>
+</details>
+<footer><span id="status" role="status"></span><button type="submit">Save</button></footer>
+</fieldset>
+</form>
+<script nonce="__NONCE__">
+const vscode=acquireVsCodeApi();
+const form=document.querySelector('form');
+const fields=form.querySelector('fieldset');
+const match=document.getElementById('match');
+const statusText=document.getElementById('status');
+const initial=new Map();
+function example(){
+    match.hidden=form.elements.projectName.disabled || !initial.get('projectName') ||
+        form.elements.projectName.value!==initial.get('projectName');
+    const author=form.elements.commentProjectName.value.trim();
+    const number=form.elements.commentProjectCounter.value.trim();
+    document.getElementById('example').textContent=(author && /^\d+$/.test(number)
+        ? 'Comment ID: '+author+String(Number(number)).padStart(6,'0')+' · ' : '')+'The counter changes only when you edit it.';
+}
+function report(message,failed=false){
+    statusText.textContent=message;
+    statusText.classList.toggle('error',failed);
+}
+const submit=form.querySelector('button[type=submit]');
+let serial=0, pending;
+window.addEventListener('message',({data})=>{
+    if(data.id!==undefined && data.id!==pending?.id) return;
+    if(data.type==='load'){
+        let edited=false;
+        for(const input of form.querySelectorAll('input')){
+            const value=String(data.values[input.name] ?? '');
+            // Keep edits made while VS Code was writing the previous values.
+            if(!pending || input.value===pending.values.get(input.name)) input.value=value;
+            else edited=true;
+            initial.set(input.name,value);
+        }
+        form.elements.projectName.disabled=!data.workspace;
+        document.getElementById('workspace').textContent=data.workspace
+            ? 'Workspace · '+data.workspace
+            : 'Open a workspace folder to set the project name.';
+        example();
+        report(edited ? 'Unsaved changes' : pending ? 'Saved' : '');
+    }else if(data.type==='error') report(data.text,true);
+    else return;
+    clearTimeout(pending?.timer);
+    pending=undefined;
+    submit.disabled=false;
+    fields.disabled=false;
+});
+form.addEventListener('input',()=>{if(!pending) report(''); example();});
+form.addEventListener('invalid',event=>{
+    if(event.target.closest('details')) form.querySelector('details').open=true;
+},true);
+form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(fields.disabled || pending) return;
+    const values=new Map(new FormData(form));
+    const changes={};
+    for(const [key,value] of values){
+        if(value!==initial.get(key)) changes[key]=value;
+    }
+    if(!Object.keys(changes).length){
+        report('No changes to save.');
+        return;
+    }
+    const id=++serial;
+    submit.disabled=true;
+    report('Saving…');
+    const timer=setTimeout(()=>{
+        pending=undefined;
+        submit.disabled=false;
+        report('Save not confirmed. Check VS Code settings before retrying.',true);
+    },15000);
+    pending={id,values,timer};
+    vscode.postMessage({type:'save',id,changes});
+});
+match.addEventListener('click',()=>vscode.postMessage({type:'findVersion'}));
+vscode.postMessage({type:'ready'});
+</script>
+</body>
+</html>

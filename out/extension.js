@@ -58,6 +58,8 @@ const binaryEditor_1 = require("./binaryEditor");
 const guidTool_1 = require("./guidTool");
 const commentAssistant_1 = require("./commentAssistant");
 const optValue_1 = require("./optValue");
+const project_1 = require("./project");
+const implementationFinder_1 = require("./implementationFinder");
 const serialPort_1 = require("./serialPort");
 const textCompare_1 = require("./textCompare");
 const vcsOps_1 = require("./vcsOps");
@@ -66,6 +68,7 @@ const buildTargets_1 = require("./buildTargets");
 const settingsGuard_1 = require("./settingsGuard");
 // Keep the context around: the guard needs globalStorageUri from anywhere
 let extCtx;
+let project;
 const DEFAULT_INFO_FIELDS = [
     { label: 'BIOS_VERSION', key: 'BIOS_VERSION' },
     { label: 'BIOS_VERSION_MAJOR', key: 'BIOS_VERSION_MAJOR' },
@@ -1458,7 +1461,8 @@ async function pickBuildScript(title, current) {
         canSelectFolders: false,
         canSelectMany: false,
         filters: { 'Build scripts': ['bat', 'cmd', 'ps1'], 'All files': ['*'] },
-        defaultUri: existing ? vscode.Uri.file(path.dirname(existing)) : getConfigFolder('buildBat'),
+        defaultUri: await project.defaultFolder() ??
+            (existing ? vscode.Uri.file(path.dirname(existing)) : getConfigFolder('buildBat')),
         title,
     });
     if (!uris || uris.length === 0)
@@ -1486,8 +1490,8 @@ async function configureBuildScript(arg) {
     vscode.window.setStatusBarMessage(`BIOS Buddy: "${nextLabel}" → ${script}`, 4000);
 }
 /** Script candidates: the version file's folder, the current script's folder, the workspace root — that level only */
-function scriptCandidates(cfg) {
-    const dirs = [];
+function scriptCandidates(cfg, projectDir) {
+    const dirs = projectDir ? [projectDir] : [];
     const def = resolvePath(cfg.get('defFile', '') || '');
     if (def)
         dirs.push(path.dirname(def));
@@ -1522,7 +1526,7 @@ function scriptCandidates(cfg) {
  */
 async function pickBuildScriptForAdd(cfg) {
     const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const found = scriptCandidates(cfg);
+    const found = scriptCandidates(cfg, (await project.defaultFolder())?.fsPath);
     const items = found.map(p => ({
         label: '$(file) ' + path.basename(p),
         description: ws && p.toLowerCase().startsWith(ws.toLowerCase()) ? p.substring(ws.length + 1) : p,
@@ -1851,20 +1855,27 @@ function activate(context) {
     (0, textCompare_1.registerTextCompare)(context);
     (0, guidTool_1.registerGuidTool)(context);
     (0, commentAssistant_1.registerCommentAssistant)(context);
-    (0, optValue_1.registerOptionLookup)(context);
+    project = new project_1.ProjectSettings(context, mirrorOwnedSettings);
+    const results = (0, implementationFinder_1.registerImplementationFinder)(context);
+    (0, optValue_1.registerOptionLookup)(context, project, results);
     context.subscriptions.push(panelTree = vscode.window.createTreeView(PANEL_VIEW_ID, {
         treeDataProvider: panelProvider,
         dragAndDropController: panelProvider,
         showCollapseAll: false, // The built-in collapse-all duplicates our button, so turn it off
     }), vscode.commands.registerCommand('biosBuddy.expandAll', () => setGroupsExpanded(true)), vscode.commands.registerCommand('biosBuddy.collapseAll', () => setGroupsExpanded(false)), vscode.commands.registerCommand('biosBuddy.formalVersion', () => runFormalVersion()), vscode.commands.registerCommand('biosBuddy.testVersion', () => runTestVersion()), vscode.commands.registerCommand('biosBuddy.runBuildTarget', (arg) => runBuildTarget(arg)), vscode.commands.registerCommand('biosBuddy.buildOnly', () => runBuildTarget({ target: presetBuild(vscode.workspace.getConfiguration('biosBuddy')) })), vscode.commands.registerCommand('biosBuddy.addBuild', () => addBuild()), vscode.commands.registerCommand('biosBuddy.configureBuildScript', (arg) => configureBuildScript(arg)), vscode.commands.registerCommand('biosBuddy.renameBuild', (arg) => renameBuild(arg)), vscode.commands.registerCommand('biosBuddy.setBuildArgs', (arg) => setBuildArgs(arg)), vscode.commands.registerCommand('biosBuddy.deleteBuild', (arg) => deleteBuild(arg)), vscode.commands.registerCommand('biosBuddy.restoreBuild', (arg) => restoreBuildTarget(arg)), vscode.commands.registerCommand('biosBuddy.restoreBuildDefaults', () => restoreBuildDefaults()), vscode.commands.registerCommand('biosBuddy.reselectBuildFields', (mode) => reselectBuildFields(mode)), vscode.commands.registerCommand('biosBuddy.svnUpdate', () => runVcsActionById('svn', 'svnUpdate')), vscode.commands.registerCommand('biosBuddy.svnCleanRevert', () => runVcsActionById('svn', 'svnCleanRevert')), vscode.commands.registerCommand('biosBuddy.gitUpdate', () => runVcsActionById('git', 'gitUpdate')), vscode.commands.registerCommand('biosBuddy.gitResetClean', () => runVcsActionById('git', 'gitResetClean')), 
     // SVN and Git buttons are split per group so the tooltip reads "Edit SVN Command", not "Edit SVN / Git Command"
-    vscode.commands.registerCommand('biosBuddy.runVcsAction', (arg) => runVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.runSvnAction', (arg) => runVcsAction(arg, 'svn')), vscode.commands.registerCommand('biosBuddy.runGitAction', (arg) => runVcsAction(arg, 'git')), vscode.commands.registerCommand('biosBuddy.addSvnAction', (arg) => addVcsAction(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.addGitAction', (arg) => addVcsAction(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.editSvnAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.editGitAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameSvnAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameGitAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.resetVcsAction', (arg) => resetVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteSvnAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteGitAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreGitAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.restoreGitDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.configurePaths', () => configurePaths()), vscode.commands.registerCommand('biosBuddy.configureDefFile', () => configureDefFile()), vscode.commands.registerCommand('biosBuddy.configureBuildBat', (arg) => configureBuildScript(arg)), vscode.commands.registerCommand('biosBuddy.addInfoField', () => addInfoField()), vscode.commands.registerCommand('biosBuddy.resetInfoFields', () => resetInfoFields()), vscode.commands.registerCommand('biosBuddy.removeInfoField', (el) => removeInfoField(el)), vscode.commands.registerCommand('biosBuddy.moveItemUp', (el) => moveItem(el, -1)), vscode.commands.registerCommand('biosBuddy.moveItemDown', (el) => moveItem(el, 1)), vscode.commands.registerCommand('biosBuddy.refresh', () => {
+    vscode.commands.registerCommand('biosBuddy.runVcsAction', (arg) => runVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.runSvnAction', (arg) => runVcsAction(arg, 'svn')), vscode.commands.registerCommand('biosBuddy.runGitAction', (arg) => runVcsAction(arg, 'git')), vscode.commands.registerCommand('biosBuddy.addSvnAction', (arg) => addVcsAction(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.addGitAction', (arg) => addVcsAction(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.editSvnAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.editGitAction', (arg) => editVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameSvnAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.renameGitAction', (arg) => renameVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.resetVcsAction', (arg) => resetVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteSvnAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.deleteGitAction', (arg) => deleteVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreGitAction', (arg) => restoreVcsAction(arg)), vscode.commands.registerCommand('biosBuddy.restoreSvnDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'svn' })), vscode.commands.registerCommand('biosBuddy.restoreGitDefaults', (arg) => restoreVcsDefaults(arg ?? { tool: 'git' })), vscode.commands.registerCommand('biosBuddy.projectSettings', () => project.configure()), vscode.commands.registerCommand('biosBuddy.configurePaths', () => configurePaths()), vscode.commands.registerCommand('biosBuddy.configureDefFile', () => configureDefFile()), vscode.commands.registerCommand('biosBuddy.configureBuildBat', (arg) => configureBuildScript(arg)), vscode.commands.registerCommand('biosBuddy.addInfoField', () => addInfoField()), vscode.commands.registerCommand('biosBuddy.resetInfoFields', () => resetInfoFields()), vscode.commands.registerCommand('biosBuddy.removeInfoField', (el) => removeInfoField(el)), vscode.commands.registerCommand('biosBuddy.moveItemUp', (el) => moveItem(el, -1)), vscode.commands.registerCommand('biosBuddy.moveItemDown', (el) => moveItem(el, 1)), vscode.commands.registerCommand('biosBuddy.refresh', () => {
         panelProvider.refresh();
         return panelProvider.refreshVcsGroups();
     }), vscode.commands.registerCommand('biosBuddy.resetOrder', () => resetItemOrder()), vscode.workspace.onDidChangeWorkspaceFolders(() => {
         panelProvider.refresh();
         void panelProvider.refreshVcsGroups();
     }), vscode.workspace.onDidChangeConfiguration(e => {
+        if (e.affectsConfiguration('biosBuddy.projectName')) {
+            if (panelTree)
+                panelTree.description = (0, project_1.projectName)() || undefined;
+            void project.apply();
+        }
         if (e.affectsConfiguration('biosBuddy'))
             panelProvider.refresh();
         if (e.affectsConfiguration('biosBuddy.defFile') || e.affectsConfiguration('biosBuddy.buildBat')) {
@@ -1874,6 +1885,9 @@ function activate(context) {
     // Keep the collapse-all / expand-all button in sync with manual clicks
     if (panelTree) {
         const view = panelTree;
+        view.description = (0, project_1.projectName)() || undefined;
+        if ((0, project_1.projectName)() && !vscode.workspace.getConfiguration('biosBuddy').get('defFile'))
+            void project.apply();
         context.subscriptions.push(view.onDidExpandElement(e => {
             if (e.element.kind !== 'group')
                 return;
@@ -1942,7 +1956,9 @@ async function runFormalVersion() {
     }
     const newContent = applyChanges(raw, changes);
     fs.writeFileSync(defPath, newContent, 'utf-8');
-    vscode.window.showInformationMessage(`BIOS Buddy: ${changes.length} field(s) updated. MINOR ${curMinor} -> ${newMinor}. `
+    const minor = changes.find(c => c.field === minorField);
+    vscode.window.showInformationMessage(`BIOS Buddy: ${changes.length} field(s) updated. `
+        + (minor ? `MINOR ${stripValue(minor.oldRaw)} -> ${stripValue(minor.newRaw)}. ` : '')
         + 'Version only — click a build row when you want to compile.');
     panelProvider.refresh();
 }
@@ -2061,7 +2077,7 @@ async function runTestVersion() {
     panelProvider.refresh();
 }
 async function configureDefFile() {
-    const defaultUri = getConfigFolder('defFile');
+    const defaultUri = await project.defaultFolder() ?? getConfigFolder('defFile');
     const uris = await vscode.window.showOpenDialog({
         canSelectFiles: true,
         canSelectFolders: false,
@@ -2085,13 +2101,16 @@ async function configureDefFile() {
 async function configurePaths() {
     // Both sections are reachable from the panel now, so this is just a Command Palette entry
     const choice = await vscode.window.showQuickPick([
-        { label: 'BIOS Version File', description: 'BIOS Current Info 的第一行', key: 'defFile' },
-        { label: 'Build Script', description: '默认那一行 Build 用的脚本', key: 'buildBat' },
+        { label: 'Project & Comment Settings', description: (0, project_1.projectName)() || 'Set the project name', key: 'projectName' },
+        { label: 'BIOS Version File', description: 'First row under BIOS Current Info', key: 'defFile' },
+        { label: 'Build Script', description: 'Script for the default build', key: 'buildBat' },
     ], {
         placeHolder: 'What do you want to configure?',
     });
     if (!choice)
         return;
+    if (choice.key === 'projectName')
+        return project.configure();
     if (choice.key === 'defFile')
         return configureDefFile();
     return configureBuildScript();
@@ -2234,6 +2253,13 @@ function saveInfoFields(_cfg, list) {
 // ---------------------------------------------------------------------------
 // Change computation
 // ---------------------------------------------------------------------------
+// Each #ifdef branch can use its own digit width and quoting convention.
+function versionNumberLike(raw, value) {
+    const digits = stripValue(raw);
+    if (!/^\d+$/.test(digits))
+        return String(value);
+    return raw.replace(digits, String(value).padStart(digits.length, '0'));
+}
 function computeAllChanges(fields, curMajor, curMinor, newMajor, newMinor, newDate, selected) {
     const changes = [];
     const pushChange = (field, newRaw, reason) => {
@@ -2252,11 +2278,11 @@ function computeAllChanges(fields, curMajor, curMinor, newMajor, newMinor, newDa
             const twin = hits.length > 1 ? ` #${hits.indexOf(field) + 1}/${hits.length}` : '';
             const reason = (text) => text + twin;
             if (/VERSION_MAJOR$/i.test(key)) {
-                pushChange(field, String(newMajor), reason('major update'));
+                pushChange(field, versionNumberLike(field.value, newMajor), reason('major update'));
                 continue;
             }
             if (/VERSION_MINOR$/i.test(key)) {
-                pushChange(field, String(newMinor), reason('auto-increment'));
+                pushChange(field, versionNumberLike(field.value, newMinor), reason('auto-increment'));
                 continue;
             }
             if (/BIOS_VERSION$/i.test(key) || /LENOVO_SECURITY_VERSION$/i.test(key)) {
@@ -2413,7 +2439,7 @@ async function showChangePreview(defPath, changes) {
     const detail = changes
         .map(c => `  ${c.field.key}: ${c.oldRaw.trim()}  →  ${c.newRaw.trim()}   (${c.reason})`)
         .join('\n');
-    const selected = await vscode.window.showInformationMessage(`Apply ${changes.length} change(s) to ${path.basename(defPath)}?\n\n${detail}`, { modal: true }, 'Apply', 'Cancel');
+    const selected = await vscode.window.showInformationMessage(`Apply ${changes.length} change(s) to ${path.basename(defPath)}?\n\n${detail}`, { modal: true }, 'Apply');
     return selected === 'Apply';
 }
 // ---------------------------------------------------------------------------

@@ -38,8 +38,7 @@ const vscode = __importStar(require("vscode"));
 const commentCore_1 = require("./commentCore");
 let busy = false;
 function openCommentSettings() {
-    const keys = ['commentProjectName', 'commentProjectCounter', 'commentLcfcAdd', 'commentLcfcModify', 'commentLcfcRemove'];
-    return vscode.commands.executeCommand('workbench.action.openSettings', keys.map(key => `@id:biosBuddy.${key}`).join(' '));
+    return vscode.commands.executeCommand('biosBuddy.projectSettings');
 }
 function registerCommentAssistant(context) {
     context.subscriptions.push(vscode.commands.registerCommand('biosBuddy.commentAssistant', async () => {
@@ -68,7 +67,7 @@ async function wrapSelection() {
             choices.push({ label: `${style === 'lcfc' ? 'LCFC' : 'Project'}: ${action}`, style, action });
         }
     }
-    choices.push({ label: '$(gear) Settings', description: 'Configure your name, counter and LCFC comment content' });
+    choices.push({ label: '$(gear) Settings', description: 'Project, author, counter and LCFC templates' });
     const choice = await vscode.window.showQuickPick(choices, { title: 'Comment Assistant', placeHolder: 'Wrap selected lines (or the current line)' });
     if (!choice)
         return;

@@ -14,6 +14,7 @@
     "vscode": "^1.85.0"
   },
   "categories": [
+    "Programming Languages",
     "Other"
   ],
   "activationEvents": [
@@ -24,6 +25,41 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "languages": [
+      {
+        "id": "bios-asl",
+        "aliases": ["ACPI ASL", "bios-asl"],
+        "extensions": [".asl"],
+        "configuration": "./syntaxes/language-configuration.json"
+      },
+      {
+        "id": "bios-def",
+        "aliases": ["BIOS DEF", "bios-def"],
+        "extensions": [".def"],
+        "configuration": "./syntaxes/language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "scopeName": "source.bios-common",
+        "path": "./syntaxes/common.tmLanguage.json"
+      },
+      {
+        "language": "bios-asl",
+        "scopeName": "source.bios-asl",
+        "path": "./syntaxes/asl.tmLanguage.json"
+      },
+      {
+        "language": "bios-def",
+        "scopeName": "source.bios-def",
+        "path": "./syntaxes/def.tmLanguage.json"
+      },
+      {
+        "scopeName": "bios-buddy.makefile.injection",
+        "path": "./syntaxes/mak.tmLanguage.json",
+        "injectTo": ["source.makefile"]
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -37,12 +73,36 @@
       "biosBuddy": [
         {
           "id": "biosBuddy.panel",
-          "name": "",
+          "name": "Project & Tools",
           "icon": "media/bios.png"
+        },
+        {
+          "id": "biosBuddy.implementationResults",
+          "name": "Search Result",
+          "visibility": "collapsed"
         }
       ]
     },
     "commands": [
+      {
+        "command": "biosBuddy.projectSettings",
+        "title": "BIOS Buddy: Project & Comment Settings",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "biosBuddy.findActualImplementation",
+        "title": "BIOS Buddy: Find Actual Implementation"
+      },
+      {
+        "command": "biosBuddy.showImplementationResultsInSidebar",
+        "title": "BIOS Buddy: Show Results in Sidebar",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "biosBuddy.reopenImplementationResults",
+        "title": "BIOS Buddy: Reopen Last Search Results",
+        "icon": "$(list-selection)"
+      },
       {
         "command": "biosBuddy.commentAssistant",
         "title": "BIOS Buddy: Comment Assistant",
@@ -50,7 +110,7 @@
       },
       {
         "command": "biosBuddy.configureComments",
-        "title": "BIOS Buddy: Configure Comment Assistant",
+        "title": "BIOS Buddy: Project & Comment Settings",
         "icon": "$(gear)"
       },
       {
@@ -95,7 +155,7 @@
       },
       {
         "command": "biosBuddy.findOptionValue",
-        "title": "BIOS Buddy: Find Config/Option Value in Build",
+        "title": "BIOS Buddy: Find Config/Option Value",
         "icon": "$(symbol-parameter)"
       },
       {
@@ -322,6 +382,18 @@
     "configuration": {
       "title": "BIOS Buddy",
       "properties": {
+        "biosBuddy.implementation.useDefinitionProvider": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "markdownDescription": "Optionally use VS Code Go to Definition (F12) results as evidence when available. Off by default; Find Actual Implementation works without any other extensions."
+        },
+        "biosBuddy.implementation.buildReport": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Optional path to the active EDK II Library Build Report (within this workspace). Generate with `build -y <report> -Y LIBRARY`. Used only when the caller, architecture, provider INF and function body can be verified."
+        },
         "biosBuddy.commentLcfcAdd": {
           "type": "string",
           "default": "ADD LCFC Customize for NEC",
@@ -355,6 +427,11 @@
           "maximum": 9007199254740990,
           "description": "Project comment number (default 1, padded to at least six digits). Set it manually here. Your last setting is saved and reused until you change it; inserting comments never increases it."
         },
+        "biosBuddy.projectName": {
+          "type": "string",
+          "default": "",
+          "description": "Phoenix project folder name, e.g. MTL3. Use the gear in Project & Tools to select a project for this workspace."
+        },
         "biosBuddy.defFile": {
           "type": "string",
           "default": "",
@@ -368,7 +445,7 @@
         "biosBuddy.buildRoot": {
           "type": "string",
           "default": "",
-          "description": "Folder holding the build output (supports ${workspaceFolder} variable). Leave empty to use <workspace>/Build, where the CONFIG_/OPTION_ values of a .def are looked up."
+          "description": "Additional build output folder for workspaces without a project name. Named Phoenix projects use <workspace>/Build/*/<project>."
         },
         "biosBuddy.buildArgs": {
           "type": "string",
@@ -685,10 +762,16 @@
       {
         "command": "biosBuddy.findOptionValue",
         "key": "alt+b",
-        "when": "editorTextFocus && (resourceExtname == .def || resourceExtname == .sdl || resourceExtname == .dsc)"
+        "when": "editorTextFocus"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "biosBuddy.configureComments",
+          "when": "false"
+        }
+      ],
       "explorer/context": [
         {
           "command": "biosBuddy.tcSelectBase",
@@ -728,17 +811,37 @@
       ],
       "editor/context": [
         {
+          "command": "biosBuddy.findActualImplementation",
+          "when": "editorLangId == c || editorLangId == cpp || resourceExtname == .inf || resourceExtname == .dec",
+          "group": "biosBuddy@1"
+        },
+        {
           "command": "biosBuddy.commentAssistant",
           "when": "editorTextFocus",
           "group": "biosBuddy@2"
         },
         {
           "command": "biosBuddy.findOptionValue",
-          "when": "resourceExtname == .def || resourceExtname == .sdl || resourceExtname == .dsc",
-          "group": "biosBuddy@1"
+          "when": "editorTextFocus",
+          "group": "biosBuddy@3"
         }
       ],
       "view/title": [
+        {
+          "command": "biosBuddy.projectSettings",
+          "when": "view == biosBuddy.panel",
+          "group": "navigation@-1"
+        },
+        {
+          "command": "biosBuddy.showImplementationResultsInSidebar",
+          "when": "view == biosBuddy.panel",
+          "group": "navigation@3"
+        },
+        {
+          "command": "biosBuddy.reopenImplementationResults",
+          "when": "view == biosBuddy.implementationResults",
+          "group": "navigation"
+        },
         {
           "command": "biosBuddy.collapseAll",
           "when": "view == biosBuddy.panel && biosTreeOpen",
@@ -950,6 +1053,7 @@
     }
   },
   "scripts": {
+    "test:implementation": "npm run compile && node --test tests/implementationFinder.test.cjs tests/implementationCommand.test.cjs tests/implementationBuildReport.test.cjs tests/uefiModules.test.cjs tests/implementationEmbedded.test.cjs tests/implementationCallback.test.cjs tests/receiverContext.test.cjs tests/protocolHandleEvidence.test.cjs tests/implementationSource.test.cjs",
     "test:comments": "npm run compile && node --test tests/commentAssistant.test.cjs",
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",

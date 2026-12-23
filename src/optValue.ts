@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { namedFolders, projectFiles, projectName, ProjectSettings } from './project';
+import type { SearchResults } from './implementationResults';
 
 // ---------------------------------------------------------------------------
 // "What is this Config / Option worth, and where does that number live?"
@@ -16,7 +18,7 @@ import * as path from 'path';
 //   Build/.../Project.env      the same, prefixed with DEFINE
 //   Build/.../Project.json     the same as JSON
 //
-// Order of the search is "most specific first": the header of the .def you are
+// Without a configured project, retain the original search: the header of the .def you are
 // editing, then any other generated header, then the aggregate files. The first
 // pass that finds anything wins, so the common case is a single click.
 // ---------------------------------------------------------------------------
@@ -32,7 +34,7 @@ interface Hit {
 }
 
 const HEADER_RE = /^\s*#\s*define\s+([A-Za-z_]\w*)\s+(.*?)\s*$/;
-const ENV_RE = /^\s*(?:DEFINE\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/;
+const ENV_RE = /^\s*(?:(?:DEFINE|SET|export)\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/i;
 const JSON_RE = /^\s*"([A-Za-z_]\w*)"\s*:\s*(.+?)\s*,?\s*$/;
 const DEF_RE = /^\s*(?:\/\/\s*)?(?:Config|Option|Set)\s+([A-Za-z_]\w*)\s*[,=]?\s*(.*)$/i;
 
@@ -232,21 +234,103 @@ async function searchSources(token: string, current?: vscode.Uri): Promise<Hit[]
     return hits;
 }
 
+// Project lookups keep the namespace. Option_FOO must not match Config FOO.
+const PROJECT_DEF = /^\s*(Config|Option|Set)\s+([A-Za-z_]\w*)\b\s*(?:[,=]\s*)?(.*?)\s*$/i;
+
+function projectHits(file:string, text:string, word:string, prefix:string, build:string):Hit[] {
+    const hits:Hit[]=[];
+    if (!text.toUpperCase().includes(word)) return hits;
+    // Preserve line numbers and quoted strings while ignoring commented definitions.
+    const lines=text.replace(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
+        part=>part.startsWith('/') ? part.replace(/[^\r\n]/g,' ') : part).split(/\r?\n/);
+    for (let line=0;line<lines.length;line++) {
+        const input=lines[line];
+        const env=build && (ENV_RE.exec(input) ?? HEADER_RE.exec(input));
+        if (env) {
+            const key=env[1].toUpperCase();
+            if (prefix ? key===word || key===prefix+word : matchesToken(word,key))
+                hits.push({file,line,name:env[1],value:cleanValue(env[2]),build});
+            continue;
+        }
+        const def=PROJECT_DEF.exec(input);
+        if (!def || def[2].toUpperCase()!==word) continue;
+        if (prefix && prefix!=='PCD_' && prefix!==def[1].toUpperCase()+'_') continue;
+        hits.push({file,line,name:def[1]+' '+def[2],value:cleanValue(def[3]),build});
+    }
+    return hits;
+}
+
+async function lookupProject(project:ProjectSettings, results:SearchResults, id:number,
+    name:string, word:string, prefix:string, sourceOnly=false):Promise<void> {
+    const root=vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) {
+        void vscode.window.showWarningMessage('BIOS Buddy: Open a workspace folder to look up project values.');
+        return;
+    }
+    const found=await vscode.window.withProgress({
+        location:vscode.ProgressLocation.Notification, title:'BIOS Buddy: Finding '+word+' in '+name, cancellable:true,
+    },async (_progress,cancel)=>{
+        const buildRoot=path.join(root,'Build');
+        const envFiles=sourceOnly ? [] : await projectFiles(await namedFolders(buildRoot,name),/^Config\.env$/i,cancel);
+        if (cancel.isCancellationRequested) return;
+        const fromBuild=envFiles.length>0;
+        const folder=fromBuild ? buildRoot : await project.currentFolder();
+        if (!folder) return {hits:[],fromBuild,missing:true};
+        const files=fromBuild ? envFiles : await projectFiles([folder],/\.def$/i,cancel);
+        const buffers=new Map(vscode.workspace.textDocuments.map(d=>[d.uri.toString(),d]));
+        const hits:Hit[]=[];
+        for (let i=0;i<files.length;i+=12) {
+            if (cancel.isCancellationRequested) return;
+            const batch=await Promise.all(files.slice(i,i+12).map(async file=>{
+                const buffer=buffers.get(vscode.Uri.file(file).toString());
+                const text=buffer ? buffer.getText() : await fs.promises.readFile(file,'utf8');
+                const build=fromBuild ? path.relative(buildRoot,path.dirname(file)).split(path.sep).join('/') : '';
+                return projectHits(file,text,word,prefix,build);
+            }));
+            for (const group of batch) hits.push(...group);
+        }
+        if (!cancel.isCancellationRequested) return {hits,fromBuild,missing:false};
+    });
+    if (!found || projectName()!==name || root!==vscode.workspace.workspaceFolders?.[0]?.uri.fsPath) return;
+    const {hits,fromBuild,missing}=found;
+    const scope=fromBuild ? 'Config.env' : 'project .def files';
+    const message=missing ? 'No unique project folder for '+name+'. Open Project & Comment Settings to choose one.'
+        : hits.length ? name+' · '+scope : word+' was not found in '+scope+' for '+name+'.';
+    const items=hits.map(hit=>({
+        label:'$(symbol-constant) '+(hit.value || '(empty)'),
+        description:path.basename(hit.file)+':'+(hit.line+1)+' · '+path.relative(root,path.dirname(hit.file)),
+        detail:hit.name+' = '+hit.value+'\n'+hit.file+':'+(hit.line+1),
+        open:()=>openHit(hit),
+    }));
+    const fallback=fromBuild ? {
+        label:'$(search) Find in Project .def Files',
+        open:()=>lookupProject(project,results,results.begin(),name,word,prefix,true),
+    } : {label:'$(gear) Project & Comment Settings',open:()=>project.configure()};
+    if (await results.showValues(id,prefix+word,items,message,true,fallback) && hits.length===1)
+        await openHit(hits[0]);
+}
+
 // --- picking the token out of the editor -----------------------------------
 
 function tokenInEditor(ed: vscode.TextEditor): string {
     const doc = ed.document;
     const sel = ed.selection;
+    const definition=PROJECT_DEF.exec(doc.lineAt(sel.active.line).text);
+    const asToken=(word:string)=>definition && (word===definition[1] || word===definition[2])
+        ? definition[1]+'_'+definition[2] : word;
     if (!sel.isEmpty) {
         const picked = doc.getText(sel).trim();
-        if (/^[A-Za-z_][\w]*$/.test(picked)) return picked;
+        if (/^[A-Za-z_][\w]*$/.test(picked)) return asToken(picked);
+        const def=PROJECT_DEF.exec(picked);
+        if (def) return def[1]+'_'+def[2];
     }
     const WORD = /[A-Za-z_][A-Za-z0-9_]*/;
     const at = (ch: number) => new vscode.Position(sel.active.line, Math.max(0, ch));
     const range = doc.getWordRangeAtPosition(sel.active, WORD)
         ?? doc.getWordRangeAtPosition(at(sel.active.character - 1), WORD)     // cursor parked on the comma
         ?? doc.getWordRangeAtPosition(at(sel.active.character + 1), WORD);
-    if (range) return doc.getText(range);
+    if (range) return asToken(doc.getText(range));
+    if (definition) return asToken(definition[2]);
 
     // Last resort: first identifier after the Config / Option / Set keyword, never the keyword itself
     const body = doc.lineAt(sel.active.line).text.replace(/^\s*(?:\/\/\s*)?(?:Config|Option|Set)\b\s*/i, '');
@@ -262,14 +346,14 @@ async function pickFromDef(uri: vscode.Uri): Promise<string> {
     const items: Array<vscode.QuickPickItem & { token: string }> = [];
     const seen = new Set<string>();
     for (let i = 0; i < lines.length; i++) {
-        const m = /^\s*(\/\/\s*)?(?:Config|Option|Set)\s+([A-Za-z_]\w*)\s*[,=]?\s*(.*)$/i.exec(lines[i]);
+        const m = /^\s*(\/\/\s*)?(Config|Option|Set)\s+([A-Za-z_]\w*)\s*[,=]?\s*(.*)$/i.exec(lines[i]);
         if (!m) continue;
-        const token = m[2];
+        const token = m[2]+'_'+m[3];
         if (seen.has(token.toUpperCase())) continue;
         seen.add(token.toUpperCase());
-        const value = cleanValue(m[3]);
+        const value = cleanValue(m[4]);
         items.push({
-            label: `${token}${value ? ' = ' + value : ''}`,
+            label: token+(value ? ' = '+value : ''),
             description: `line ${i + 1}${m[1] ? ' · commented out' : ''}`,
             token,
         });
@@ -280,7 +364,7 @@ async function pickFromDef(uri: vscode.Uri): Promise<string> {
     }
     const picked = await vscode.window.showQuickPick(items, {
         title: `Config / Option in ${path.basename(uri.fsPath)}`,
-        placeHolder: 'Pick one — its value in the build is shown next',
+        placeHolder: 'Choose a name to find its value',
         matchOnDescription: true,
     });
     return picked ? picked.token : '';
@@ -326,14 +410,17 @@ function describe(hit: Hit): vscode.QuickPickItem {
 
 // --- entry point -----------------------------------------------------------
 
-export function registerOptionLookup(context: vscode.ExtensionContext): void {
+export function registerOptionLookup(context: vscode.ExtensionContext, project:ProjectSettings, results:SearchResults): void {
     context.subscriptions.push(
-        vscode.commands.registerCommand('biosBuddy.findOptionValue', (arg?: unknown) => runOptionLookup(arg)),
+        vscode.commands.registerCommand('biosBuddy.findOptionValue', async (arg?: unknown) => {
+            try { await runOptionLookup(project,results,arg); }
+            catch (error) { void vscode.window.showErrorMessage('BIOS Buddy: Config/Option lookup failed. '+(error as Error).message); }
+        }),
     );
 }
 
 /** The original straight lookup: one name in, the build line out */
-async function lookupToken(token: string, source?: vscode.Uri): Promise<void> {
+async function lookupToken(project:ProjectSettings,results:SearchResults,token: string, source?: vscode.Uri): Promise<void> {
     let word = token ? normToken(token) : '';
     if (!word) {
         const typed = await vscode.window.showInputBox({
@@ -342,7 +429,8 @@ async function lookupToken(token: string, source?: vscode.Uri): Promise<void> {
             value: '',
             ignoreFocusOut: true,
         });
-        word = normToken((typed ?? '').trim());
+        token=(typed ?? '').trim();
+        word = normToken(token);
     }
     if (!word) return;
 
@@ -351,8 +439,19 @@ async function lookupToken(token: string, source?: vscode.Uri): Promise<void> {
         return;
     }
 
+    const id=results.begin();
+    const projectId=projectName();
+    if (projectId) {
+        const prefix=PREFIXES.find(p=>token.toUpperCase().startsWith(p)) ?? '';
+        await lookupProject(project,results,id,projectId,word,prefix);
+        return;
+    }
     const defBase = source && /\.def$/i.test(source.fsPath) ? path.basename(source.fsPath).replace(/\.def$/i, '') : '';
     const hits = searchBuild(word, defBase);
+    const retain=(list:Hit[])=>results.showValues(id,word,list.map(hit=>({
+        ...describe(hit), open:()=>openHit(hit,source,defBase),
+    })),list.length ? undefined : 'No definition found for '+word+'.',false);
+    if (hits.length && !await retain(hits)) return;
 
     if (hits.length === 1) { await openHit(hits[0], source, defBase); return; }
 
@@ -369,6 +468,7 @@ async function lookupToken(token: string, source?: vscode.Uri): Promise<void> {
 
     // Nothing in the build: the option may be commented out, or the tree has never been built
     const srcHits = await searchSources(word, source);
+    if (!await retain(srcHits)) return;
     if (srcHits.length) {
         const picked = await vscode.window.showQuickPick(srcHits.map(h => ({ ...describe(h), hit: h })), {
             title: `${word} is not in the build — found in source instead`,
@@ -385,7 +485,7 @@ async function lookupToken(token: string, source?: vscode.Uri): Promise<void> {
         + 'Is the build up to date, and is the name spelled as in the .def file?');
 }
 
-async function runOptionLookup(arg?: unknown): Promise<void> {
+async function runOptionLookup(project:ProjectSettings,results:SearchResults,arg?: unknown): Promise<void> {
     const clicked = arg instanceof vscode.Uri ? arg : undefined;
     const editor = vscode.window.activeTextEditor;
     const fromEditor = !!editor && (!clicked || clicked.fsPath.toLowerCase() === editor.document.uri.fsPath.toLowerCase());
@@ -402,11 +502,11 @@ async function runOptionLookup(arg?: unknown): Promise<void> {
     if (!source && clicked && /\.(def|sdl)$/i.test(clicked.fsPath)) {
         const name = await pickFromDef(clicked);
         if (!name) return;
-        await lookupToken(name, clicked);
+        await lookupToken(project,results,name, clicked);
         return;
     }
 
     // a name is selected / under the cursor: look up exactly that one, nothing else
-    await lookupToken(token, source);
+    await lookupToken(project,results,token, source);
 }
 
