@@ -6,6 +6,8 @@ import { registerBinaryEditor, openBinaryEditor } from './binaryEditor';
 import { registerGuidTool } from './guidTool';
 import { registerCommentAssistant } from './commentAssistant';
 import { registerOptionLookup } from './optValue';
+import { ProjectSettings, projectName } from './project';
+import { registerImplementationFinder } from './implementationFinder';
 import { registerSerialConsole } from './serialPort';
 import { registerTextCompare } from './textCompare';
 import {
@@ -29,6 +31,7 @@ import {
 
 // Keep the context around: the guard needs globalStorageUri from anywhere
 let extCtx: vscode.ExtensionContext | undefined;
+let project: ProjectSettings;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1509,7 +1512,8 @@ async function pickBuildScript(title: string, current: string): Promise<string |
         canSelectFolders: false,
         canSelectMany: false,
         filters: { 'Build scripts': ['bat', 'cmd', 'ps1'], 'All files': ['*'] },
-        defaultUri: existing ? vscode.Uri.file(path.dirname(existing)) : getConfigFolder('buildBat'),
+        defaultUri: await project.defaultFolder() ??
+            (existing ? vscode.Uri.file(path.dirname(existing)) : getConfigFolder('buildBat')),
         title,
     });
     if (!uris || uris.length === 0) return undefined;
@@ -1542,8 +1546,8 @@ export async function configureBuildScript(arg?: unknown): Promise<void> {
 }
 
 /** Script candidates: the version file's folder, the current script's folder, the workspace root — that level only */
-function scriptCandidates(cfg: vscode.WorkspaceConfiguration): string[] {
-    const dirs: string[] = [];
+function scriptCandidates(cfg: vscode.WorkspaceConfiguration, projectDir?:string): string[] {
+    const dirs: string[] = projectDir ? [projectDir] : [];
     const def = resolvePath(cfg.get<string>('defFile', '') || '');
     if (def) dirs.push(path.dirname(def));
     const bat = resolvePath(cfg.get<string>('buildBat', '') || '');
@@ -1575,7 +1579,7 @@ function scriptCandidates(cfg: vscode.WorkspaceConfiguration): string[] {
 async function pickBuildScriptForAdd(cfg: vscode.WorkspaceConfiguration): Promise<string | undefined> {
     type Item = vscode.QuickPickItem & { script?: string; browse?: boolean };
     const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const found = scriptCandidates(cfg);
+    const found = scriptCandidates(cfg,(await project.defaultFolder())?.fsPath);
     const items: Item[] = found.map(p => ({
         label: '$(file) ' + path.basename(p),
         description: ws && p.toLowerCase().startsWith(ws.toLowerCase()) ? p.substring(ws.length + 1) : p,
@@ -1914,7 +1918,9 @@ export function activate(context: vscode.ExtensionContext) {
     registerTextCompare(context);
     registerGuidTool(context);
     registerCommentAssistant(context);
-    registerOptionLookup(context);
+    project = new ProjectSettings(context,mirrorOwnedSettings);
+    const results = registerImplementationFinder(context);
+    registerOptionLookup(context,project,results);
 
     context.subscriptions.push(
         panelTree = vscode.window.createTreeView(PANEL_VIEW_ID, {
@@ -1957,6 +1963,7 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('biosBuddy.restoreGitAction',  (arg?: unknown) => restoreVcsAction(arg)),
         vscode.commands.registerCommand('biosBuddy.restoreSvnDefaults', (arg?: unknown) => restoreVcsDefaults(arg ?? { tool: 'svn' })),
         vscode.commands.registerCommand('biosBuddy.restoreGitDefaults', (arg?: unknown) => restoreVcsDefaults(arg ?? { tool: 'git' })),
+        vscode.commands.registerCommand('biosBuddy.projectSettings', () => project.configure()),
         vscode.commands.registerCommand('biosBuddy.configurePaths',  () => configurePaths()),
         vscode.commands.registerCommand('biosBuddy.configureDefFile', () => configureDefFile()),
         vscode.commands.registerCommand('biosBuddy.configureBuildBat', (arg?: unknown) => configureBuildScript(arg)),
@@ -1975,6 +1982,10 @@ export function activate(context: vscode.ExtensionContext) {
             void panelProvider.refreshVcsGroups();
         }),
         vscode.workspace.onDidChangeConfiguration(e => {
+            if (e.affectsConfiguration('biosBuddy.projectName')) {
+                if (panelTree) panelTree.description = projectName() || undefined;
+                void project.apply();
+            }
             if (e.affectsConfiguration('biosBuddy')) panelProvider.refresh();
             if (e.affectsConfiguration('biosBuddy.defFile') || e.affectsConfiguration('biosBuddy.buildBat')) {
                 void panelProvider.refreshVcsGroups();
@@ -1985,6 +1996,8 @@ export function activate(context: vscode.ExtensionContext) {
     // Keep the collapse-all / expand-all button in sync with manual clicks
     if (panelTree) {
         const view = panelTree;
+        view.description = projectName() || undefined;
+        if (projectName() && !vscode.workspace.getConfiguration('biosBuddy').get('defFile')) void project.apply();
         context.subscriptions.push(
             view.onDidExpandElement(e => {
                 if (e.element.kind !== 'group') return;
@@ -2072,8 +2085,10 @@ async function runFormalVersion() {
 
     const newContent = applyChanges(raw, changes);
     fs.writeFileSync(defPath, newContent, 'utf-8');
+    const minor = changes.find(c => c.field === minorField);
     vscode.window.showInformationMessage(
-        `BIOS Buddy: ${changes.length} field(s) updated. MINOR ${curMinor} -> ${newMinor}. `
+        `BIOS Buddy: ${changes.length} field(s) updated. `
+        + (minor ? `MINOR ${stripValue(minor.oldRaw)} -> ${stripValue(minor.newRaw)}. ` : '')
         + 'Version only — click a build row when you want to compile.',
     );
     panelProvider.refresh();
@@ -2222,7 +2237,7 @@ async function runTestVersion() {
 }
 
 async function configureDefFile() {
-    const defaultUri = getConfigFolder('defFile');
+    const defaultUri = await project.defaultFolder() ?? getConfigFolder('defFile');
     const uris = await vscode.window.showOpenDialog({
         canSelectFiles: true,
         canSelectFolders: false,
@@ -2248,12 +2263,14 @@ async function configureDefFile() {
 async function configurePaths() {
     // Both sections are reachable from the panel now, so this is just a Command Palette entry
     const choice = await vscode.window.showQuickPick([
-        { label: 'BIOS Version File', description: 'BIOS Current Info 的第一行', key: 'defFile' },
-        { label: 'Build Script',      description: '默认那一行 Build 用的脚本', key: 'buildBat' },
+        { label: 'Project & Comment Settings', description: projectName() || 'Set the project name', key: 'projectName' },
+        { label: 'BIOS Version File', description: 'First row under BIOS Current Info', key: 'defFile' },
+        { label: 'Build Script',      description: 'Script for the default build', key: 'buildBat' },
     ], {
         placeHolder: 'What do you want to configure?',
     });
     if (!choice) return;
+    if (choice.key === 'projectName') return project.configure();
     if (choice.key === 'defFile') return configureDefFile();
     return configureBuildScript();
 }
@@ -2391,6 +2408,13 @@ function saveInfoFields(_cfg: vscode.WorkspaceConfiguration, list: InfoFieldCfg[
 // Change computation
 // ---------------------------------------------------------------------------
 
+// Each #ifdef branch can use its own digit width and quoting convention.
+function versionNumberLike(raw: string, value: number): string {
+    const digits = stripValue(raw);
+    if (!/^\d+$/.test(digits)) return String(value);
+    return raw.replace(digits, String(value).padStart(digits.length, '0'));
+}
+
 function computeAllChanges(
     fields: ParsedField[],
     curMajor: number, curMinor: number,
@@ -2417,12 +2441,12 @@ function computeAllChanges(
             const reason = (text: string) => text + twin;
 
             if (/VERSION_MAJOR$/i.test(key)) {
-                pushChange(field, String(newMajor), reason('major update'));
+                pushChange(field, versionNumberLike(field.value, newMajor), reason('major update'));
                 continue;
             }
 
             if (/VERSION_MINOR$/i.test(key)) {
-                pushChange(field, String(newMinor), reason('auto-increment'));
+                pushChange(field, versionNumberLike(field.value, newMinor), reason('auto-increment'));
                 continue;
             }
 
@@ -2598,7 +2622,6 @@ async function showChangePreview(defPath: string, changes: FieldChange[]): Promi
         `Apply ${changes.length} change(s) to ${path.basename(defPath)}?\n\n${detail}`,
         { modal: true },
         'Apply',
-        'Cancel',
     );
     return selected === 'Apply';
 }

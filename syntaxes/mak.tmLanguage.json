@@ -1,0 +1,41 @@
+{
+  "scopeName": "bios-buddy.makefile.injection",
+  "injectionSelector": "L:source.makefile -comment -string -variable -entity.name.function.target",
+  "patterns": [
+    {
+      "name": "keyword.control.directive.nmake",
+      "match": "(?i:^[ ]*!\\s*(?:if|ifdef|ifndef|elseif|elseifdef|elseifndef|else|endif|include|undef|error|message|cmdswitches)\\b)"
+    },
+    {
+      "name": "support.function.nmake",
+      "match": "(?i:\\b(?:defined|exist)(?=\\s*\\())"
+    },
+    {
+      "name": "string.quoted.double.makefile",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "include": "source.makefile#variables"
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.makefile",
+      "begin": "'",
+      "end": "'|$",
+      "patterns": [
+        {
+          "include": "source.makefile#variables"
+        }
+      ]
+    },
+    {
+      "name": "variable.other.constant.makefile",
+      "match": "(?i:\\b(?:Config|Option|Set)_\\w+\\b)(?!\\s*(?:[:?+!]?=|:))"
+    },
+    {
+      "include": "source.bios-common#literals"
+    }
+  ]
+}

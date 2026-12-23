@@ -19,13 +19,14 @@
 | **SVN Operation** | 当前目录位于 SVN 工作副本中时显示，默认 Update 和 Clean & Revert |
 | **Git Operation** | 当前目录位于 Git 工作区中时显示，默认 Update 和 Reset & Clean |
 | **Tools** | GUID、COM、文本比较、二进制编辑，以及注释助手 |
+| **Search Result** | 显示最近一次函数实现或 Config/Option 查找的结果，点击一行跳到对应文件和行号 |
 
 **Comment Assistant（注释助手）**：选中连续多行后，点击 Tools 中的工具行或编辑器右键菜单，
 选择 LCFC / Project 和 ADD / MODIFY / REMOVE。不选中时包住当前行；保留代码、缩进及换行。
 LCFC 内容默认为 `ADD / MODIFY / REMOVE LCFC Customize for NEC`，首尾分别加 `//>> ` 和 `//<< `。
 Project 生成 `//[-start-yyyyMMdd-NAME000001-add]//` 与对应的 `end` 标记，日期取本机当天日期。
 未配置名字时提示“Please configure your name and counter in Settings first.”，点击“Open Settings”直接配置。计数仅手动设定，保存并重复使用上次设定值，不会自动加一。
-工具行的齿轮可编辑三类 LCFC 内容、名字和计数（`biosBuddy.comment*` 设置）。
+**Project & Tools** 和 **Comment Assistant** 的齿轮打开同一页。项目名、注释署名和手动计数可一起编辑，展开 **LCFC templates** 可修改模板。点击 **Save** 保存。
 
 视图标题栏右边有三个按钮：
 
@@ -150,20 +151,12 @@ v7 前 48 位是时间戳，字符串排序就是生成顺序，适合要排序�
 
 ## 8. 查某个 Config / Option 的值
 
-改 `.def` 的时候经常要确认一个开关到底有没有真的开。实际生效的值在 `Build` 目录里，不用自己一层层翻：
+1. 点击 **Project & Tools** 标题栏的齿轮，或运行 **BIOS Buddy: Project & Comment Settings**，输入项目名，例如 `MTL3`，点击 **Save**。插件匹配 `Phoenix/Projects/*/MTL3/000` 并查找 `BiosVersion.def`。多个目录同名时会让你选择。版本文件和编译脚本的齿轮默认从匹配目录打开，找不到目录时沿用原来的起始位置。
+2. 在任意代码文件中选中 `Option_SYSTEM_VIRTUAL_KEYBOARD`，或在 `.def` 的 `Option SYSTEM_VIRTUAL_KEYBOARD, 0` 中选中名称。按 `Alt+B` 或右键选择 **BIOS Buddy: Find Config/Option Value**。
+3. 插件先列出 `Build/*/MTL3/**/Config.env` 中的匹配值。没有这类文件时，会查找项目目录及子目录下所有 `.def` 文件中的定义。如果有 `Config.env` 但没有该变量，可点击 **Find in Project .def Files** 继续查找。
+4. 在 **Search Result** 中查看各处的值，点击一行打开对应位置。只有一条结果时自动跳转。不同编译目标和条件分支分别显示，源码里的值不代表当前构建结果。
 
-1. 选中那个名字（`ACPI_OEM_REVISION`、`LENOVO_OKRCONFIG` 这种），或者把光标停在名字上，然后按 `Alt+B`（也可以右键 → **BIOS Buddy: Find Config/Option Value in Build**）。
-2. 只会查**你选中的那一个**：直接跳到 `Build/.../SCT/NEC_Unique.h` 里对应的 `#define` 那一行并整行选中，状态栏显示 `名字 = 值 · 文件:行号`，比如 `OPTION_LENOVO_OKRCONFIG = 0`。
-3. 值写在别处也能找到：先查这个 `.def` 自己的生成头，再查其它模块的生成头，然后是 `Project.h`、`Config.env` / `Project.env`（含同目录的 `.conv` / `.conf`），最后是 `Project.json`。同一个名字只认第一处命中的。
-4. 只有同一个名字在**多个 build 目录**里都有值时，才会弹一个小列表让你选是哪个目录。
-
-打开的是**这个 .def 自己的生成头文件**：`NEC_Unique.def` 对应 `Build/.../SCT/NEC_Unique.h`。
-
-- 跳过去的是**预览标签**，不占标签位；原来的 `.def` 标签还在，点一下就能回去。
-- 状态栏出现 `build is older than the .def`，说明生成头比 `.def` 旧，这份值还没重新编译过。
-- 名字被 `//` 注释掉了、或者这次编译没带它，会退回去搜源码里的 `.def` / `.sdl`，告诉你它写在哪个文件的第几行。
-- 右击资源管理器里的 `.def`，会先列出这个文件里的 `Config` / `Option` / `Set`，挑一个再查，不用先打开文件。
-- 光标下没有名字时按 `Alt+B`，会弹一个输入框让你直接敲名字，不会列出全工程的值。
+项目名保存在工作区，和注释助手中使用的名字独立。清空项目名后恢复原有的生成头文件优先查找方式。
 
 ## 9. 设置
 
@@ -171,9 +164,10 @@ v7 前 48 位是时间戳，字符串排序就是生成顺序，适合要排序�
 
 | 设置 | 默认 | 含义 |
 | --- | --- | --- |
+| `projectName` | 空 | Phoenix 项目名，限定版本文件和 Config/Option 查找范围 |
 | `defFile` | 空 | 版本文件路径，支持 `${workspaceFolder}` |
 | `buildBat` / `buildArgs` | 空 | 默认编译行的脚本和参数 |
-| `buildRoot` | 空 | 编译输出目录，空则用 `<工作区>/Build`；查 Config / Option 的值时在这里找 |
+| `buildRoot` | 空 | 未设置项目名时的额外编译输出目录。配置项目名后查找 `<工作区>/Build/*/<项目名>` |
 | `svnCleanRemoveIgnored` | `true` | SVN Clean 时顺带删被忽略的文件（一般就是编译产物） |
 | `gitPullMode` | `ff-only` | `ff-only` / `rebase` / `merge` |
 | `gitUpdateSubmodules` | `false` | 是否连带更新和清理子模块 |

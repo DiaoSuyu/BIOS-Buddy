@@ -1,0 +1,35 @@
+{
+  "scopeName": "source.bios-def",
+  "patterns": [
+    {
+      "match": "^\\s*((?i:Config|Option|Set))\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.def"
+        },
+        "2": {
+          "name": "variable.other.constant.def"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.def",
+      "match": "(?i:\\b(?:if|ifdef|ifndef|elseif|elif|else|endif|include|define|undef|defined|error|warning)\\b)"
+    },
+    {
+      "name": "variable.other.def",
+      "match": "\\$(?:\\([A-Za-z_]\\w*\\)|\\{[A-Za-z_]\\w*\\})"
+    },
+    {
+      "include": "source.bios-common"
+    },
+    {
+      "name": "variable.other.constant.def",
+      "match": "\\b[A-Z_][A-Z0-9_]*\\b"
+    },
+    {
+      "name": "variable.other.def",
+      "match": "\\b[A-Za-z_]\\w*\\b"
+    }
+  ]
+}

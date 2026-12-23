@@ -1,0 +1,73 @@
+{
+  "scopeName": "source.bios-asl",
+  "patterns": [
+    {
+      "match": "(?i:\\b(Method)\\s*\\(\\s*((?:\\\\|\\^+)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*))",
+      "captures": {
+        "1": {
+          "name": "storage.type.function.asl"
+        },
+        "2": {
+          "name": "entity.name.function.asl"
+        }
+      }
+    },
+    {
+      "match": "(?i:\\b(Device|Scope|Processor|ThermalZone|PowerResource)\\s*\\(\\s*((?:\\\\|\\^+)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*))",
+      "captures": {
+        "1": {
+          "name": "storage.type.asl"
+        },
+        "2": {
+          "name": "entity.name.type.asl"
+        }
+      }
+    },
+    {
+      "match": "(?i:\\b(Name|OperationRegion|Mutex|Event|External|DataTableRegion)\\s*\\(\\s*((?:\\\\|\\^+)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*))",
+      "captures": {
+        "1": {
+          "name": "storage.type.asl"
+        },
+        "2": {
+          "name": "variable.other.definition.asl"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.asl",
+      "match": "(?i:\\b(?:If|ElseIf|Else|While|Switch|Case|Default|Break|BreakPoint|Continue|Return|Include)\\b)"
+    },
+    {
+      "name": "storage.type.asl",
+      "match": "(?i:\\b(?:DefinitionBlock|Device|Method|Scope|Processor|PowerResource|ThermalZone|Name|Alias|External|OperationRegion|Field|BankField|IndexField|Mutex|Event|DataTableRegion|Buffer|Package|VarPackage|ResourceTemplate|Create(?:Bit|Byte|Word|DWord|QWord)?Field|AccessAs|Offset|Connection|Function|Integer|String|(?:Int|Str|Buff|Pkg|FieldUnit|Device|Event|Method|Mutex|OpRegion|PowerRes|Processor|ThermalZone|BuffField|DDBHandle|Unknown)Obj)\\b)"
+    },
+    {
+      "name": "variable.parameter.asl",
+      "match": "(?i:\\bArg[0-6]\\b)"
+    },
+    {
+      "name": "variable.language.asl",
+      "match": "(?i:\\b(?:Local[0-7]|Debug)\\b)"
+    },
+    {
+      "name": "constant.language.asl",
+      "match": "(?i:\\b(?:Zero|One|Ones|Revision|Timer|Serialized|NotSerialized|SystemMemory|SystemIO|PCI_Config|EmbeddedControl|SMBus|SystemCMOS|PciBarTarget|IPMI|GeneralPurposeIO|GenericSerialBus|PCC|FFixedHW|(?:Any|Byte|Word|DWord|QWord|Buffer)Acc|NoLock|Lock|Preserve|WriteAsOnes|WriteAsZeros|ReadOnly|ReadWrite|ResourceConsumer|ResourceProducer|PosDecode|SubDecode|MinFixed|MaxFixed|MinNotFixed|MaxNotFixed|Exclusive|Shared|Level|Edge|ActiveHigh|ActiveLow|ActiveBoth|Decode10|Decode16|Cacheable|NonCacheable)\\b)"
+    },
+    {
+      "name": "entity.name.function.asl",
+      "match": "(?:\\\\|\\^+)?[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*(?=\\s*\\()"
+    },
+    {
+      "name": "variable.other.asl",
+      "match": "(?:\\\\|\\^+)[A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*"
+    },
+    {
+      "include": "source.bios-common"
+    },
+    {
+      "name": "variable.other.asl",
+      "match": "\\b[A-Za-z_]\\w*\\b"
+    }
+  ]
+}

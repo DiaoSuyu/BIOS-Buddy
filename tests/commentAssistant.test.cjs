@@ -119,11 +119,11 @@ test('unconfigured project prompts to configure settings without input or editin
     assert.equal(h.notices[0].message, 'Please configure your name and counter in Settings first.');
 });
 
-test('settings button and command target exactly the five Comment Assistant settings', async () => {
+test('the missing author prompt and comment gear open the shared project settings', async () => {
     const h = harness({ values: { commentProjectName: '' }, openSettings: true });
     await h.run();
-    const ids = ['commentProjectName', 'commentProjectCounter', 'commentLcfcAdd', 'commentLcfcModify', 'commentLcfcRemove'];
-    const expected = ['workbench.action.openSettings', ids.map(id => `@id:biosBuddy.${id}`).join(' ')];
+    const ids = ['projectName', 'commentProjectName', 'commentProjectCounter', 'commentLcfcAdd', 'commentLcfcModify', 'commentLcfcRemove'];
+    const expected = ['biosBuddy.projectSettings'];
     assert.deepEqual(h.executed[0], expected);
     await h.configure();
     assert.deepEqual(h.executed[1], expected);
